@@ -108,8 +108,10 @@ interface BoxOptions {
   onClose: () => void;
   /** Editing an existing 지시: its words and whether it is held back, to start with. */
   edit?: { text: string; excluded: boolean };
-  /** The 번역 button just right of the selection's end, which asks the local LLM instead. */
+  /** The 번역 button, which asks the local LLM instead: right of `cursor`, else of the selection's end. */
   onTranslate?: () => void;
+  /** Where the mouse let go of the selection, on screen. */
+  cursor?: { x: number; y: number };
 }
 
 export class Overlay {
@@ -119,6 +121,8 @@ export class Overlay {
   private tip: HTMLDivElement | null = null;
   private boxOptions: BoxOptions | null = null;
   private trButton: HTMLButtonElement | null = null;
+  /** Where the 번역 button's cursor is from the anchor's corner, so it follows a scroll. */
+  private trOffset: { x: number; y: number } | null = null;
   private card: HTMLDivElement | null = null;
   private cardAnchor: DOMRect | null = null;
   private modeBadge: HTMLDivElement | null = null;
@@ -167,6 +171,8 @@ export class Overlay {
       translate.addEventListener("click", () => onTranslate());
       this.root.append(translate);
       this.trButton = translate;
+      const rect = options.cursor && options.anchor();
+      this.trOffset = rect && options.cursor ? { x: options.cursor.x - rect.left, y: options.cursor.y - rect.top } : null;
     }
     const input = box.querySelector("textarea") as HTMLTextAreaElement;
     attachTextareaKeys(input);
@@ -344,8 +350,10 @@ export class Overlay {
     const rect = this.boxOptions.anchor();
     if (!rect) return;
     if (this.trButton) {
-      this.trButton.style.left = `${Math.min(rect.right + 4, window.innerWidth - 32)}px`;
-      this.trButton.style.top = `${rect.top + rect.height / 2 - 12}px`;
+      const x = this.trOffset ? rect.left + this.trOffset.x + 12 : rect.right + 4;
+      const y = this.trOffset ? rect.top + this.trOffset.y : rect.top + rect.height / 2;
+      this.trButton.style.left = `${Math.min(x, window.innerWidth - 32)}px`;
+      this.trButton.style.top = `${y - 12}px`;
     }
     const { width, height } = this.box.getBoundingClientRect();
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));

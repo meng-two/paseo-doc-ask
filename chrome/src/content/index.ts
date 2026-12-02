@@ -172,13 +172,17 @@ let pending: Range | null = null;
 /** A press on the pending passage, which may become a native drag of its text. */
 let pressOnPending = false;
 
-function openBox(): void {
+function openBox(cursor?: { x: number; y: number }): void {
   const captured = captureSelection();
-  if (captured) showBox(captured);
+  if (captured) showBox(captured, undefined, cursor);
 }
 
 /** Opens the box on a passage; with `edit`, to rewrite that 지시 as in the plugin. */
-function showBox({ selection, range }: { selection: PageSelection; range: Range }, edit?: Footnote): void {
+function showBox(
+  { selection, range }: { selection: PageSelection; range: Range },
+  edit?: Footnote,
+  cursor?: { x: number; y: number },
+): void {
   pending = range;
   paintPendingLikeSelection(range);
   overlay.openBox({
@@ -190,6 +194,7 @@ function showBox({ selection, range }: { selection: PageSelection; range: Range 
     ...(edit
       ? { edit: { text: commentOf(edit), excluded: edit.meta.excluded ?? false } }
       : {
+          cursor,
           onTranslate: () => {
             overlay.closeBox();
             getSelection()?.removeAllRanges();
@@ -259,7 +264,8 @@ document.addEventListener(
       return;
     }
     // The selection settles after mouseup. In 번역모드 a drag is explained at once instead.
-    setTimeout(() => (translator.modeOn ? translator.fromSelection() : openBox()), 0);
+    const cursor = { x: event.clientX, y: event.clientY };
+    setTimeout(() => (translator.modeOn ? translator.fromSelection() : openBox(cursor)), 0);
   },
   true,
 );
