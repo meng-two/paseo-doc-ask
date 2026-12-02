@@ -1465,11 +1465,16 @@ interface MessageEventLike {
 const FRAME_MIN_HEIGHT = 40;
 const FRAME_MAX_HEIGHT = 560;
 
+/** Theme colors as the CSS variables a visual aid uses. */
+function frameRoot(theme: PluginFilePanelProps["theme"]): string {
+  const c = theme.colors;
+  return `:root{--fg:${c.foreground};--muted:${c.foregroundMuted};--accent:${c.accent};--border:${c.border};--surface:${c.surface1};--bg:${c.surface0};color-scheme:light dark}`;
+}
+
 /** The page a visual aid runs in: theme colors as CSS variables, and a height report. */
 function frameDocument(code: string, theme: PluginFilePanelProps["theme"]): string {
-  const c = theme.colors;
   const style = `<style>
-:root{--fg:${c.foreground};--muted:${c.foregroundMuted};--accent:${c.accent};--border:${c.border};--surface:${c.surface1};--bg:${c.surface0};color-scheme:light dark}
+${frameRoot(theme)}
 html,body{margin:0;padding:0;background:transparent;color:var(--fg);font:13px/1.5 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}
 html{overflow:hidden}
 svg{max-width:100%;height:auto;display:block;margin:0 auto}
@@ -1481,6 +1486,104 @@ canvas,img,video{max-width:100%}
   const report = `<script>(function(){var last=0;function send(){var h=Math.ceil(document.documentElement.getBoundingClientRect().height);document.documentElement.style.overflowY=h>${FRAME_MAX_HEIGHT}?"auto":"hidden";if(h!==last){last=h;parent.postMessage({docAskFrameHeight:h},"*");}}
 new ResizeObserver(send).observe(document.documentElement);addEventListener("load",send);send();})();</script>`;
   return `<!doctype html><html><head><meta charset="utf-8">${style}</head><body>${code}${report}</body></html>`;
+}
+
+/**
+ * The enlarged view's page: each top-level SVG at the size of its viewBox instead of shrunk to
+ * the width (Mermaid draws its diagrams to fit), and the page scrolls both ways.
+ */
+function fullFrameDocument(code: string, theme: PluginFilePanelProps["theme"]): string {
+  const style = `<style>
+${frameRoot(theme)}
+html,body{margin:0;background:transparent;color:var(--fg);font:13px/1.5 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}
+body{padding:24px;box-sizing:border-box;width:max-content;min-width:100%}
+svg{display:block;margin:0 auto}
+</style>`;
+  // Mermaid draws after load, so diagrams are sized as they appear.
+  const natural = `<script>(function(){function fit(){document.querySelectorAll("svg").forEach(function(s){if(s.getAttribute("data-natural")||(s.parentElement&&s.parentElement.closest("svg")))return;var b=s.viewBox&&s.viewBox.baseVal;if(!b||!b.width||!b.height)return;s.setAttribute("data-natural","1");s.style.maxWidth="none";s.setAttribute("width",String(b.width));s.setAttribute("height",String(b.height));});}
+new MutationObserver(fit).observe(document.documentElement,{childList:true,subtree:true});addEventListener("load",fit);fit();})();</script>`;
+  return `<!doctype html><html><head><meta charset="utf-8">${style}</head><body>${code}${natural}</body></html>`;
+}
+
+/** Loosely typed DOM element for the enlarged view, built by hand. */
+interface LooseElement extends DomEvents {
+  style: Record<string, string>;
+  textContent: string | null;
+  title: string;
+  type: string;
+  srcdoc: string;
+  appendChild(child: unknown): void;
+  setAttribute(name: string, value: string): void;
+  remove(): void;
+}
+
+function looseElement(tag: string): LooseElement {
+  return (document as unknown as { createElement(tag: string): LooseElement }).createElement(tag);
+}
+
+/** Shows a visual aid at its original size over the whole window; Esc or a click outside closes it. */
+function openFullView(code: string, theme: PluginFilePanelProps["theme"]): void {
+  const c = theme.colors;
+  const overlay = looseElement("div");
+  Object.assign(overlay.style, {
+    position: "fixed",
+    inset: "0",
+    zIndex: "2147483646",
+    background: "rgba(0,0,0,0.55)",
+    display: "flex",
+    padding: "24px",
+    boxSizing: "border-box",
+  });
+  const panel = looseElement("div");
+  Object.assign(panel.style, {
+    flex: "1",
+    position: "relative",
+    background: c.surface0,
+    border: `1px solid ${c.border}`,
+    borderRadius: "8px",
+    overflow: "hidden",
+  });
+  const frame = looseElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.title = "원본 크기";
+  Object.assign(frame.style, { display: "block", width: "100%", height: "100%", border: "0", background: "transparent" });
+  frame.srcdoc = fullFrameDocument(code, theme);
+  const close = looseElement("button");
+  close.type = "button";
+  close.title = "닫기 (Esc)";
+  close.textContent = "✕";
+  Object.assign(close.style, {
+    position: "absolute",
+    top: "8px",
+    right: "8px",
+    width: "28px",
+    height: "28px",
+    borderRadius: "6px",
+    border: `1px solid ${c.border}`,
+    background: c.surface2,
+    color: c.foreground,
+    cursor: "pointer",
+    font: "14px/1 system-ui,sans-serif",
+  });
+  panel.appendChild(frame);
+  panel.appendChild(close);
+  overlay.appendChild(panel);
+  (document as unknown as { body: { appendChild(child: unknown): void } }).body.appendChild(overlay);
+  const dismiss = () => {
+    window.removeEventListener("keydown", key, true);
+    overlay.remove();
+  };
+  const key: DomListener = (event) => {
+    if ((event as unknown as { key: string }).key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation?.();
+    dismiss();
+  };
+  window.addEventListener("keydown", key, true);
+  close.addEventListener("click", dismiss);
+  overlay.addEventListener("click", (event) => {
+    if ((event as unknown as { target: unknown }).target === overlay) dismiss();
+  });
 }
 
 /**
@@ -1506,7 +1609,35 @@ export function mountVisualFrame(
     border: "0",
     background: "transparent",
   });
-  (parent as DomDiv).appendChild(frame);
+  // The frame sits in a box with the button that shows it at its original size.
+  const box = looseElement("div");
+  box.style.position = "relative";
+  box.appendChild(frame);
+  const zoom = looseElement("button");
+  zoom.type = "button";
+  zoom.title = "원본 크기로 보기";
+  zoom.textContent = "⤢";
+  const c = theme.colors;
+  Object.assign(zoom.style, {
+    position: "absolute",
+    top: "4px",
+    right: "4px",
+    width: "24px",
+    height: "24px",
+    padding: "0",
+    borderRadius: "6px",
+    border: `1px solid ${c.border}`,
+    background: c.surface2,
+    color: c.foreground,
+    cursor: "pointer",
+    font: "14px/1 system-ui,sans-serif",
+    opacity: "0.55",
+  });
+  zoom.addEventListener("mouseenter", () => (zoom.style.opacity = "1"));
+  zoom.addEventListener("mouseleave", () => (zoom.style.opacity = "0.55"));
+  zoom.addEventListener("click", () => openFullView(code, theme));
+  box.appendChild(zoom);
+  (parent as DomDiv).appendChild(box);
   // The page loads once the frame first comes on screen: a WebGL page started off screen may
   // never draw, and visuals far down a long note cost nothing until reached.
   let observer: IntersectionObserver | null = new IntersectionObserver((entries) => {
@@ -1527,7 +1658,7 @@ export function mountVisualFrame(
   return () => {
     window.removeEventListener("message", onMessage as DomListener);
     observer?.disconnect();
-    frame.remove();
+    box.remove();
   };
 }
 
