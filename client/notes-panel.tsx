@@ -6,7 +6,7 @@ import { type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollVie
 import { IconButton, type PressState } from "./controls";
 import { type FootnoteInstructions, NoteDetail, PromptModal } from "./doc-ask-panel";
 import { openBookmarksPanel } from "./host";
-import { ModelModal } from "./model-modal";
+import { ModelPopover } from "./model-popover";
 import { NoteTitle } from "./note-title";
 import { type NotesSnapshot, useNotes } from "./notes-store";
 import { SessionsPopover, useWorkspaceSessions } from "./sessions-popover";
@@ -51,9 +51,23 @@ ${notes?.message?.note ?? ""}`);
   const findSession = useRpc(explainSessionRpc);
   const pendingRequest = notes?.message?.kind === "pending" ? notes.message.requestId : undefined;
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [modelOpen, setModelOpen] = useState(false);
   const sessionsTriggerRef = useRef<View>(null);
-  useEffect(() => setSessionsOpen(false), [workspaceId]);
+  const modelTriggerRef = useRef<View>(null);
+  useEffect(() => {
+    setSessionsOpen(false);
+    setModelOpen(false);
+  }, [workspaceId]);
   const closeSessions = useCallback(() => setSessionsOpen(false), []);
+  const closeModel = useCallback(() => setModelOpen(false), []);
+  const toggleSessions = useCallback(() => {
+    setModelOpen(false);
+    setSessionsOpen((open) => !open);
+  }, []);
+  const toggleModel = useCallback(() => {
+    setSessionsOpen(false);
+    setModelOpen((open) => !open);
+  }, []);
   const sessionsQuery = useWorkspaceSessions(workspaceId, sessionsOpen);
   const refetchSessions = sessionsQuery.refetch;
   useEffect(() => {
@@ -310,11 +324,14 @@ ${notes?.message?.note ?? ""}`);
           workspaceId={workspaceId}
           theme={theme}
           commit={notes.commit}
+          modelOpen={modelOpen}
+          modelTriggerRef={modelTriggerRef}
+          onToggleModel={toggleModel}
           sessionsOpen={sessionsOpen}
           sessionsCount={sessions.length}
           hasRunningSession={hasRunningSession}
           sessionsTriggerRef={sessionsTriggerRef}
-          onToggleSessions={() => setSessionsOpen((open) => !open)}
+          onToggleSessions={toggleSessions}
         />
       </View>
       <ScrollView
@@ -374,6 +391,14 @@ ${notes?.message?.note ?? ""}`);
         </ScrollView>
       ) : null}
       {Dialogs ? <Dialogs theme={theme} /> : null}
+      <ModelPopover
+        open={modelOpen}
+        workspaceId={workspaceId}
+        theme={theme}
+        rightOffset={pad}
+        triggerRef={modelTriggerRef}
+        onClose={closeModel}
+      />
       <SessionsPopover
         open={sessionsOpen}
         workspaceId={workspaceId}
@@ -454,6 +479,9 @@ function PanelTools({
   workspaceId,
   theme,
   commit,
+  modelOpen,
+  modelTriggerRef,
+  onToggleModel,
   sessionsOpen,
   sessionsCount,
   hasRunningSession,
@@ -463,6 +491,9 @@ function PanelTools({
   workspaceId: string;
   theme: PluginWorkspacePanelProps["theme"];
   commit: NotesSnapshot["commit"];
+  modelOpen: boolean;
+  modelTriggerRef: RefObject<View | null>;
+  onToggleModel: () => void;
   sessionsOpen: boolean;
   sessionsCount: number;
   hasRunningSession: boolean;
@@ -475,7 +506,6 @@ function PanelTools({
   const model = useSettings(modelSettings);
   const hasPrompt = prompt.status === "ready" && prompt.values.extraPrompt.trim() !== "";
   const [promptOpen, setPromptOpen] = useState(false);
-  const [modelOpen, setModelOpen] = useState(false);
   const reset = useRpc(resetRpc);
   const [resetting, setResetting] = useState(false);
   const [resetArmed, setResetArmed] = useState(false);
@@ -543,12 +573,15 @@ function PanelTools({
           />
         ) : null}
       </View>
-      <IconButton
-        icon="Cpu"
-        label={`해설 모델·Effort 설정 (${modelSummary})`}
-        theme={theme}
-        onPress={() => setModelOpen(true)}
-      />
+      <View ref={modelTriggerRef} collapsable={false}>
+        <IconButton
+          icon="Cpu"
+          label={`해설 모델·Effort 설정 (${modelSummary})`}
+          theme={theme}
+          color={modelOpen ? theme.colors.accent : undefined}
+          onPress={onToggleModel}
+        />
+      </View>
       <IconButton
         icon="Eraser"
         label={
@@ -595,7 +628,6 @@ function PanelTools({
         ) : null}
       </View>
       <PromptModal open={promptOpen} theme={theme} onClose={() => setPromptOpen(false)} />
-      <ModelModal open={modelOpen} workspaceId={workspaceId} theme={theme} onClose={() => setModelOpen(false)} />
     </>
   );
 }
