@@ -1,6 +1,16 @@
 import type { RpcInput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { EXPLAINER_LABEL as LABEL, type explainRpc, type resetRpc } from "../shared/explain";
+import {
+  defaultModelConfig,
+  EXPLAINER_LABEL as LABEL,
+  type ExplainerModelConfig,
+  matchesAgentModel,
+  providerModelId,
+  type explainRpc,
+  type resetAllRpc,
+  type resetRpc,
+  sameModelConfig,
+} from "../shared/explain";
 import { readStoredImage } from "./image-store";
 import { READ_TOOLS, runDeciding, type Decide, type PermissionRequest } from "./permissions";
 import { permissionPrompts, type PermissionPrompts } from "./prompts";
@@ -9,8 +19,6 @@ import { AnswerDraft, endAnswer, publishAnswer } from "./stream";
 
 type Paseo = PluginHandlerContext["paseo"];
 
-const PROVIDER = "claude/claude-sonnet-5-5";
-const THINKING = "low";
 /** 0: the explainer runs as long as it needs; the reader can cancel it. */
 const RUN_TIMEOUT_MS = 0;
 /** How long one explain call waits for its answer, inside the daemon's 30-second call limit. */
@@ -49,13 +57,48 @@ const SYSTEM_PROMPT = [
 const seenDocs = new Map<string, Map<string, string>>();
 /** Per-workspace explainer pools: questions asked together each get their own agent. */
 const pools = new Map<string, AgentPool>();
+/** The model config each workspace's pool was built or reconciled for. */
+const poolConfigs = new Map<string, ExplainerModelConfig>();
+
+let readModelConfig: () => Promise<ExplainerModelConfig> = async () => defaultModelConfig();
+
+/** Supplies the host-wide model and effort configuration for new explainer sessions. */
+export function setModelConfigReader(reader: () => Promise<ExplainerModelConfig>): void {
+  readModelConfig = reader;
+}
+
+/** Retires every workspace pool already loaded in memory. */
+export async function retireInMemoryPools(): Promise<number> {
+  poolConfigs.clear();
+  const counts = await Promise.all([...pools.values()].map((pool) => pool.retireAll()));
+  return counts.reduce((sum, count) => sum + count, 0);
+}
+
+/** Retires explainer sessions across every workspace, including unpooled agents left on the daemon. */
+export async function resetAllContexts(_input: RpcInput<typeof resetAllRpc>, { paseo }: PluginHandlerContext) {
+  const knownWorkspaces = new Set(pools.keys());
+  let retired = await retireInMemoryPools();
+  const { entries } = await paseo.agents.list({ includeBackground: true, filter: { includeBackground: true } });
+  const unpooled = entries.filter(({ agent }) => {
+    const workspaceId = agent.labels?.[LABEL];
+    return Boolean(workspaceId) && !agent.archivedAt && !knownWorkspaces.has(workspaceId);
+  });
+  if (unpooled.length > 0) {
+    await Promise.all(unpooled.map(({ agent }) => archiveExplainer(paseo, agent.labels![LABEL]!, agent.id)));
+    retired += unpooled.length;
+  }
+  return { retired };
+}
 
 /** Requests in flight by request ID: the explainer answering, once one is lent, and how to cancel. */
 const inFlight = new Map<string, { agentId: string | null; canceled: boolean; cancel: () => void }>();
 
+type ExplainOutcome = { answer: string; agentId: string };
+type ExplainPollResult = { answer: string | null; agentId?: string | null };
+
 /** The explain handler; `readExtraPrompt` supplies the user's extra instructions per question. */
 export function createExplain(readExtraPrompt: () => Promise<string>) {
-  return async (input: RpcInput<typeof explainRpc>, { paseo }: PluginHandlerContext) => {
+  return async (input: RpcInput<typeof explainRpc>, { paseo }: PluginHandlerContext): Promise<ExplainPollResult> => {
     let cancel = () => {};
     const canceled = new Promise<never>((_, reject) => {
       cancel = () => reject(new Error("질문을 취소했습니다."));
@@ -65,7 +108,7 @@ export function createExplain(readExtraPrompt: () => Promise<string>) {
     if (input.requestId) inFlight.set(input.requestId, entry);
     // A canceled request stops waiting at once; its explainer is archived, which ends the turn.
     const answer = withExplainer(paseo, input.workspaceId, async (agentId) => {
-      if (entry.canceled) return { value: { answer: "" }, keep: true };
+      if (entry.canceled) return { value: { answer: "", agentId }, keep: true };
       entry.agentId = agentId;
       return Promise.race([ask(paseo, agentId, input, await readExtraPrompt()), canceled]);
     });
@@ -85,10 +128,10 @@ export function createExplain(readExtraPrompt: () => Promise<string>) {
 }
 
 /** Answers of requests by request ID, until collected. */
-const results = new Map<string, Promise<{ answer: string }>>();
+const results = new Map<string, Promise<ExplainOutcome>>();
 
 /** The answer of `result` if it settles within one call, else null; a settled result is collected. */
-async function settleWithin(requestId: string, result: Promise<{ answer: string }>): Promise<{ answer: string | null }> {
+async function settleWithin(requestId: string, result: Promise<ExplainOutcome>): Promise<ExplainPollResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), CALL_WAIT_MS);
@@ -96,7 +139,7 @@ async function settleWithin(requestId: string, result: Promise<{ answer: string 
   try {
     const value = await Promise.race([result, pending]);
     if (value !== null && results.get(requestId) === result) results.delete(requestId);
-    return value ?? { answer: null };
+    return value ?? { answer: null, agentId: null };
   } catch (cause) {
     if (results.get(requestId) === result) results.delete(requestId);
     throw cause;
@@ -106,7 +149,7 @@ async function settleWithin(requestId: string, result: Promise<{ answer: string 
 }
 
 /** Waits a while longer for request `requestId` (`explainWaitRpc`). */
-export function waitExplain({ requestId }: { requestId: string }): Promise<{ answer: string | null }> {
+export function waitExplain({ requestId }: { requestId: string }): Promise<ExplainPollResult> {
   const result = results.get(requestId);
   if (!result) throw new Error("이 질문의 답을 찾지 못했습니다.");
   return settleWithin(requestId, result);
@@ -128,6 +171,7 @@ export function explainSession({ requestId }: { requestId: string }): { agentId:
 
 /** Retires the workspace's explainers, running ones once they finish; the next question starts fresh. */
 export async function resetContext(input: RpcInput<typeof resetRpc>, { paseo }: PluginHandlerContext) {
+  poolConfigs.delete(input.workspaceId);
   return { retired: await poolFor(paseo, input.workspaceId).retireAll() };
 }
 
@@ -141,6 +185,14 @@ export async function withExplainer<T>(
   work: (agentId: string) => Promise<{ value: T; keep: boolean }>,
 ): Promise<T> {
   const pool = poolFor(paseo, workspaceId);
+  const desired = await readModelConfig();
+  const active = poolConfigs.get(workspaceId);
+  if (active && !sameModelConfig(active, desired)) {
+    poolConfigs.set(workspaceId, desired);
+    await pool.retireAll();
+  } else if (!active) {
+    poolConfigs.set(workspaceId, desired);
+  }
   const agentId = await pool.acquire();
   let keep = false;
   try {
@@ -157,7 +209,7 @@ async function ask(
   agentId: string,
   input: RpcInput<typeof explainRpc>,
   extraPrompt: string,
-): Promise<{ value: { answer: string }; keep: boolean }> {
+): Promise<{ value: ExplainOutcome; keep: boolean }> {
   const agent = paseo.agents.ref(agentId);
   const stopStreaming = input.requestId ? await streamAnswer(agent, input.requestId) : undefined;
   let result;
@@ -183,7 +235,7 @@ async function ask(
   const usage = agent.lastUsage;
   const used = usage?.contextWindowUsedTokens ?? (usage?.inputTokens ?? 0) + (usage?.cachedInputTokens ?? 0);
   if (used >= ROTATE_AT_TOKENS) console.log(`Explainer ${agentId} reached ${used} context tokens; retiring it.`);
-  return { value: { answer }, keep: used < ROTATE_AT_TOKENS };
+  return { value: { answer, agentId }, keep: used < ROTATE_AT_TOKENS };
 }
 
 /**
@@ -212,13 +264,29 @@ function poolFor(paseo: Paseo, workspaceId: string): AgentPool {
   if (!pool) {
     pool = new AgentPool(
       MAX_AGENTS,
-      () => createExplainer(paseo, workspaceId),
+      () => readModelConfig().then((config) => createExplainer(paseo, workspaceId, config)),
       (id) => archiveExplainer(paseo, workspaceId, id),
-      labelledAgents(paseo, workspaceId).then((entries) => entries.map(({ agent }) => agent.id)),
+      loadExistingExplainers(paseo, workspaceId),
     );
     pools.set(workspaceId, pool);
   }
   return pool;
+}
+
+async function loadExistingExplainers(paseo: Paseo, workspaceId: string): Promise<string[]> {
+  const [entries, config] = await Promise.all([labelledAgents(paseo, workspaceId), readModelConfig()]);
+  poolConfigs.set(workspaceId, config);
+  const keep: string[] = [];
+  const mismatch: string[] = [];
+  for (const { agent } of entries) {
+    if (agent.archivedAt) continue;
+    if (matchesAgentModel(agent, config)) keep.push(agent.id);
+    else mismatch.push(agent.id);
+  }
+  if (mismatch.length > 0) {
+    await Promise.all(mismatch.map((id) => archiveExplainer(paseo, workspaceId, id)));
+  }
+  return keep;
 }
 
 /** Archives an explainer with the hidden workspace it lives in, and forgets its state. */
@@ -246,13 +314,18 @@ function labelledAgents(paseo: Paseo, workspaceId: string) {
  * Creates an explainer for the workspace. This daemon rejects background agents in an existing
  * workspace, so the explainer gets its own hidden workspace on the same directory.
  */
-async function createExplainer(paseo: Paseo, workspaceId: string): Promise<string> {
+async function createExplainer(paseo: Paseo, workspaceId: string, modelConfig: ExplainerModelConfig): Promise<string> {
   const workspace = paseo.workspaces.ref(workspaceId);
   await workspace.refresh();
   if (!workspace.directory) throw new Error("워크스페이스 디렉터리를 찾지 못했습니다.");
   const agent = await paseo.agents.create({
     cwd: workspace.directory,
-    config: { provider: PROVIDER, thinkingOptionId: THINKING, modeId: "default", systemPrompt: SYSTEM_PROMPT },
+    config: {
+      provider: providerModelId(modelConfig.provider, modelConfig.model),
+      ...(modelConfig.thinkingOptionId ? { thinkingOptionId: modelConfig.thinkingOptionId } : {}),
+      ...(modelConfig.provider === "claude" ? { modeId: "default" } : {}),
+      systemPrompt: SYSTEM_PROMPT,
+    },
     title: "문서 해설",
     background: true,
     labels: { [LABEL]: workspaceId },

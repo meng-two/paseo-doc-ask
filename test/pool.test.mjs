@@ -88,3 +88,32 @@ test("a failed creation frees its slot", async () => {
   fail = false;
   assert.equal(await pool.acquire(), "ok");
 });
+
+test("retireAll discards an agent whose creation was in flight when released", async () => {
+  let resolveCreate;
+  const created = new Promise((resolve) => {
+    resolveCreate = resolve;
+  });
+  let count = 0;
+  const discarded = [];
+  const pool = new AgentPool(
+    2,
+    async () => {
+      if (count++ === 0) return created;
+      return `a${count}`;
+    },
+    async (id) => {
+      discarded.push(id);
+    },
+    Promise.resolve([]),
+  );
+  const acquiring = pool.acquire();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(await pool.retireAll(), 0);
+  resolveCreate("a1");
+  const id = await acquiring;
+  assert.equal(id, "a1");
+  await pool.release(id, true);
+  assert.deepEqual(discarded, ["a1"]);
+  assert.equal(await pool.acquire(), "a2");
+});

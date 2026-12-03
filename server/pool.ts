@@ -40,9 +40,18 @@ export class AgentPool {
   async acquire(): Promise<string> {
     await this.ready;
     for (;;) {
-      const id =
-        this.idle.pop() ??
-        (this.size < this.max ? await this.grow() : await new Promise<string | null>((resolve) => this.waiters.push(resolve)));
+      const idle = this.idle.pop();
+      if (idle) {
+        this.busy.set(idle, this.generation);
+        return idle;
+      }
+      if (this.size < this.max) {
+        const generation = this.generation;
+        const id = await this.grow();
+        this.busy.set(id, generation);
+        return id;
+      }
+      const id = await new Promise<string | null>((resolve) => this.waiters.push(resolve));
       if (id) {
         this.busy.set(id, this.generation);
         return id;

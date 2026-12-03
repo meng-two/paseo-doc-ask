@@ -3,7 +3,16 @@ import { listWorkspaceBookmarks } from "./server/bookmarks";
 import { readChatNotes, writeChatNotes } from "./server/chat-notes";
 import { readComments, writeComments } from "./server/comments";
 import { commitFootnotes } from "./server/commit";
-import { cancelExplain, createExplain, explainSession, resetContext, waitExplain } from "./server/explainer";
+import {
+  cancelExplain,
+  createExplain,
+  explainSession,
+  resetAllContexts,
+  resetContext,
+  retireInMemoryPools,
+  setModelConfigReader,
+  waitExplain,
+} from "./server/explainer";
 import { loadImage, saveImage } from "./server/image-store";
 import { readImage } from "./server/images";
 import { findFolders, openInSystem } from "./server/folders";
@@ -18,13 +27,17 @@ import {
   commentsReadRpc,
   commentsWriteRpc,
   commitRpc,
+  defaultModelConfig,
   explainCancelRpc,
   explainWaitRpc,
   explainRpc,
   explainSessionRpc,
   explainStream,
+  modelSettings,
   promptSettings,
+  resetAllRpc,
   resetRpc,
+  sameModelConfig,
 } from "./shared/explain";
 import { findFoldersRpc, openInSystemRpc, resolveLinksRpc } from "./shared/links";
 import { chatNotesReadRpc, chatNotesWriteRpc, chatSettings, directivesSearchRpc } from "./shared/chat";
@@ -40,6 +53,28 @@ const STREAM_INTERVAL_MS = 100;
 export default function contribute(server: PluginServerContext) {
   server.registerSettings(chatSettings);
   const settings = server.registerSettings(promptSettings);
+  const modelConfig = server.registerSettings(modelSettings);
+  setModelConfigReader(async () => {
+    const state = await modelConfig.read();
+    return state.status === "ready" ? state.values : defaultModelConfig();
+  });
+  let lastModel = defaultModelConfig();
+  let seeded = false;
+  void modelConfig.read().then((state) => {
+    if (!seeded && state.status === "ready") {
+      lastModel = state.values;
+      seeded = true;
+    }
+  });
+  const stopModelWatch = modelConfig.subscribe((next) => {
+    if (next.status === "ready") {
+      if (!sameModelConfig(lastModel, next.values)) {
+        lastModel = next.values;
+        void retireInMemoryPools();
+      }
+      seeded = true;
+    }
+  });
   const readExtraPrompt = async () => {
     const state = await settings.read();
     return state.status === "ready" ? state.values.extraPrompt : "";
@@ -69,6 +104,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(explainCancelRpc, cancelExplain);
   server.handle(explainSessionRpc, explainSession);
   server.handle(resetRpc, resetContext);
+  server.handle(resetAllRpc, resetAllContexts);
   server.handle(commitRpc, commitFootnotes);
   server.handle(commentsReadRpc, readComments);
   server.handle(commentsWriteRpc, writeComments);
@@ -92,5 +128,7 @@ export default function contribute(server: PluginServerContext) {
     signal.addEventListener("abort", stop, { once: true });
   });
   server.handle(permissionRespondRpc, ({ id, allow }) => ({ answered: permissionPrompts.respond(id, allow) }));
-  return () => {};
+  return () => {
+    stopModelWatch();
+  };
 }

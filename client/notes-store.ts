@@ -19,6 +19,8 @@ export interface Message {
   note?: string;
   /** The explain request a pending message waits for, so it can be canceled or its session opened. */
   requestId?: string;
+  /** The explainer agent ID that produced this answer, when known. */
+  agentId?: string;
 }
 
 /**

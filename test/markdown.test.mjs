@@ -356,3 +356,17 @@ test("a question is kept whole in its title; a passage is cut", () => {
   const explained = appendToFootnote(defined, "1", "설명", passage, "답3");
   assert.ok(explained.includes(`**설명: ${"가".repeat(60)}…**`));
 });
+
+test("annotate persists session metadata and omits comment metadata when absent", () => {
+  const plain = annotate("hello world\n", "", { from: 6, to: 11 }, "설명", "world", "답");
+  assert.doesNotMatch(plain.comments, /<!-- doc-ask/);
+
+  const withSession = annotate("hello world\n", "", { from: 6, to: 11 }, "설명", "world", "답", { session: "ag-1" });
+  assert.match(withSession.comments, /^\[\^1\]: \*\*설명: world\*\* <!-- doc-ask \{"session":"ag\\u002d1"\} -->/);
+  const parsed = prepareFootnotes(withSession.doc, withSession.comments);
+  assert.equal(parsed.notes[0].meta.session, "ag-1");
+
+  const updated = setNoteMeta(withSession.comments, "1", { ...parsed.notes[0].meta, bookmark: true });
+  assert.equal(prepareFootnotes(withSession.doc, updated).notes[0].meta.session, "ag-1");
+  assert.equal(prepareFootnotes(withSession.doc, updated).notes[0].meta.bookmark, true);
+});

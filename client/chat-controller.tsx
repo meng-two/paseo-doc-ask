@@ -40,7 +40,7 @@ import { type Message, type NotesActions, publishNotes, refreshNotes } from "./n
 type Read = (input: { agentId: string }) => Promise<{ text: string }>;
 type Write = (input: { agentId: string; text: string; base: string }) => Promise<{ status: "written" | "conflict" }>;
 type ExplainInput = Parameters<ReturnType<typeof useRpc<typeof explainRpc.input, typeof explainRpc.output>>>[0];
-type Explain = (input: ExplainInput & { requestId: string }) => Promise<{ answer: string }>;
+type Explain = (input: ExplainInput & { requestId: string }) => Promise<{ answer: string; agentId?: string }>;
 
 interface Deps {
   read: Read;
@@ -312,7 +312,7 @@ class ChatController {
       return;
     }
     await this.run(title, undefined, async (deps, requestId) => {
-      const { answer } = await deps.explain({
+      const { answer, agentId } = await deps.explain({
         workspaceId: deps.workspaceId ?? "",
         path: `agent:${this.agentId}`,
         document: selection.source,
@@ -324,11 +324,20 @@ class ChatController {
       });
       let id = "";
       const failure = await this.update((latest) => {
-        const result = annotateChat(latest, selection.source, selection.key, range, label, subject, answer);
+        const result = annotateChat(
+          latest,
+          selection.source,
+          selection.key,
+          range,
+          label,
+          subject,
+          answer,
+          agentId ? { session: agentId } : {},
+        );
         id = result.id;
         return result.comments;
       }, "");
-      return { answer, failure, note: id };
+      return { answer, agentId, failure, note: id };
     });
   }
 
@@ -427,7 +436,7 @@ class ChatController {
     const footnote = this.notes().find((n) => n.label === labelOfNote);
     const context = footnote?.content;
     await this.run(`${label}: ${subject}`, labelOfNote, async (deps, requestId) => {
-      const { answer } = await deps.explain({
+      const { answer, agentId } = await deps.explain({
         workspaceId: deps.workspaceId ?? "",
         path: `agent:${this.agentId}`,
         document: context ?? "",
@@ -439,12 +448,14 @@ class ChatController {
         requestId,
         ...(images?.length ? { images } : {}),
       });
-      const failure = await this.update(
-        (latest) =>
-          appendToFootnote(latest, labelOfNote, label, subject, answer, whole ? undefined : selected),
-        "저장 실패: 이 각주를 찾지 못했습니다.",
-      );
-      return { answer, failure, note: labelOfNote };
+      const failure = await this.update((latest) => {
+        const appended = appendToFootnote(latest, labelOfNote, label, subject, answer, whole ? undefined : selected);
+        if (appended === null) return null;
+        if (!agentId) return appended;
+        const meta = chatNotes(latest).find((n) => n.label === labelOfNote)?.meta ?? {};
+        return setNoteMeta(appended, labelOfNote, { ...meta, session: agentId }) ?? appended;
+      }, "저장 실패: 이 각주를 찾지 못했습니다.");
+      return { answer, agentId, failure, note: labelOfNote };
     });
   }
 
@@ -454,7 +465,7 @@ class ChatController {
     work: (
       deps: Deps,
       requestId: string,
-    ) => Promise<{ answer: string; failure: string | null; note: string }>,
+    ) => Promise<{ answer: string; agentId?: string; failure: string | null; note: string }>,
   ): Promise<void> {
     const deps = this.deps;
     if (!deps?.workspaceId) return;
@@ -475,11 +486,12 @@ class ChatController {
     });
     try {
       const result = await work(deps, requestId);
+      const sessionField = result.agentId ? { agentId: result.agentId } : {};
       if (result.failure) {
-        report({ kind: "failed", title, status: result.failure, answer: result.answer, note });
+        report({ kind: "failed", title, status: result.failure, answer: result.answer, note, ...sessionField });
         return;
       }
-      report({ kind: "saved", title, status: "각주에 반영했습니다.", answer: result.answer, note: result.note });
+      report({ kind: "saved", title, status: "각주에 반영했습니다.", answer: result.answer, note: result.note, ...sessionField });
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : String(cause);
       report({ kind: "failed", title, status: `요청 실패: ${reason}`, answer: null, note });

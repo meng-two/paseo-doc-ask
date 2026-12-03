@@ -45,7 +45,7 @@ export const explainRpc = defineRpc({
     images: imageIdsSchema.optional(),
   }),
   /** `answer` is null while a request with `requestId` is still running: follow it with `explainWaitRpc`. */
-  output: z.object({ answer: z.string().nullable() }),
+  output: z.object({ answer: z.string().nullable(), agentId: z.string().nullable().optional() }),
 });
 
 /**
@@ -55,18 +55,18 @@ export const explainRpc = defineRpc({
 export const explainWaitRpc = defineRpc({
   name: "doc-ask.explain.wait",
   input: z.object({ requestId: z.string() }),
-  output: z.object({ answer: z.string().nullable() }),
+  output: z.object({ answer: z.string().nullable(), agentId: z.string().nullable().optional() }),
 });
 
 /** Runs an `explainRpc` request to its answer however long it takes, one bounded call at a time. */
 export async function explainToEnd<I extends { requestId: string }>(
-  explain: (input: I) => Promise<{ answer: string | null }>,
-  wait: (input: { requestId: string }) => Promise<{ answer: string | null }>,
+  explain: (input: I) => Promise<{ answer: string | null; agentId?: string | null }>,
+  wait: (input: { requestId: string }) => Promise<{ answer: string | null; agentId?: string | null }>,
   input: I,
-): Promise<{ answer: string }> {
-  let { answer } = await explain(input);
-  while (answer === null) ({ answer } = await wait({ requestId: input.requestId }));
-  return { answer };
+): Promise<{ answer: string; agentId?: string }> {
+  let reply = await explain(input);
+  while (reply.answer === null) reply = await wait({ requestId: input.requestId });
+  return reply.agentId ? { answer: reply.answer, agentId: reply.agentId } : { answer: reply.answer };
 }
 
 /** The answer of an `explainRpc` request so far, sent again as it grows. */
@@ -96,6 +96,63 @@ export const resetRpc = defineRpc({
   input: z.object({ workspaceId: z.string() }),
   output: z.object({ retired: z.number() }),
 });
+
+/** Retires explainer sessions across every workspace so the next question starts fresh. */
+export const resetAllRpc = defineRpc({
+  name: "doc-ask.reset.all",
+  input: z.object({}),
+  output: z.object({ retired: z.number() }),
+});
+
+export const DEFAULT_EXPLAINER_PROVIDER = "claude";
+export const DEFAULT_EXPLAINER_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_EXPLAINER_THINKING = "low";
+
+/** Host-wide model and effort used when creating explainer sessions. */
+export const modelSettings = defineSettings({
+  id: "model",
+  scope: "host",
+  version: 1,
+  schema: z.object({
+    provider: z.string().default(DEFAULT_EXPLAINER_PROVIDER),
+    model: z.string().default(DEFAULT_EXPLAINER_MODEL),
+    thinkingOptionId: z.string().nullable().default(DEFAULT_EXPLAINER_THINKING),
+  }),
+});
+
+export type ExplainerModelConfig = z.output<typeof modelSettings.schema>;
+
+export function defaultModelConfig(): ExplainerModelConfig {
+  return {
+    provider: DEFAULT_EXPLAINER_PROVIDER,
+    model: DEFAULT_EXPLAINER_MODEL,
+    thinkingOptionId: DEFAULT_EXPLAINER_THINKING,
+  };
+}
+
+/** Formats `provider/model` for `agents.create` without altering slashes inside `model`. */
+export function providerModelId(provider: string, model: string): string {
+  return `${provider.trim()}/${model.trim()}`;
+}
+
+export function sameModelConfig(a: ExplainerModelConfig, b: ExplainerModelConfig): boolean {
+  return (
+    a.provider === b.provider &&
+    a.model === b.model &&
+    (a.thinkingOptionId ?? null) === (b.thinkingOptionId ?? null)
+  );
+}
+
+export function matchesAgentModel(
+  agent: { provider?: string | null; model?: string | null; thinkingOptionId?: string | null },
+  config: ExplainerModelConfig,
+): boolean {
+  return (
+    agent.provider === config.provider &&
+    (agent.model ?? null) === config.model &&
+    (agent.thinkingOptionId ?? null) === (config.thinkingOptionId ?? null)
+  );
+}
 
 /** Extra instructions sent with every question, such as "간단간결히 설명한다". */
 export const promptSettings = defineSettings({

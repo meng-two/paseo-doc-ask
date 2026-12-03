@@ -337,7 +337,7 @@ export function annotate(
   label: string,
   subject: string,
   answer: string,
-  options: { comment?: boolean; excluded?: boolean; images?: string[] } = {},
+  options: { comment?: boolean; excluded?: boolean; images?: string[]; session?: string } = {},
 ): { doc: string; comments: string; id: string } {
   const overlaps = findAnnotations(doc).some((note) => note.span.from < at.to && note.span.to > at.from);
   const id = nextFootnoteLabel(`${doc}\n${comments}`);
@@ -353,13 +353,15 @@ export function annotate(
       ? insertBlock(doc, findBlockEnd(doc, at.to), ref)
       : doc.slice(0, offset) + ref + doc.slice(offset);
   const plain = buildFootnote(id, label, subject, answer);
-  const definition = options.comment
-    ? (setNoteMeta(plain, id, {
-        comment: true,
-        ...(options.excluded ? { excluded: true } : {}),
-        ...(options.images?.length ? { images: options.images } : {}),
-      }) ?? plain)
-    : plain;
+  const definition =
+    options.comment || options.session
+      ? (setNoteMeta(plain, id, {
+          ...(options.comment ? { comment: true } : {}),
+          ...(options.comment && options.excluded ? { excluded: true } : {}),
+          ...(options.comment && options.images?.length ? { images: options.images } : {}),
+          ...(options.session ? { session: options.session } : {}),
+        }) ?? plain)
+      : plain;
   const existing = comments.replace(/\s+$/, "");
   return {
     doc: withRef,
@@ -656,6 +658,8 @@ export interface NoteMeta {
   excluded?: boolean;
   /** Images the reader pasted into their comment, by stored id. */
   images?: string[];
+  /** The explainer agent ID that last answered this footnote. */
+  session?: string;
   /**
    * For an instruction on a passage of another footnote rather than of the answer: that
    * footnote's label and title, and the passage. `anchor` is then that footnote's anchor.
@@ -718,6 +722,7 @@ function splitMeta(firstLine: string): { rest: string; meta: NoteMeta } {
       const images = parsed.images.filter((id): id is string => typeof id === "string" && id !== "");
       if (images.length) meta.images = images;
     }
+    if (typeof parsed.session === "string" && parsed.session !== "") meta.session = parsed.session;
     const footnote = parsed.footnote as Record<string, unknown> | undefined;
     if (
       footnote &&
@@ -745,6 +750,7 @@ function encodeMeta(meta: NoteMeta): string {
   if (meta.sent) clean.sent = true;
   if (meta.excluded) clean.excluded = true;
   if (meta.images?.length) clean.images = meta.images;
+  if (meta.session) clean.session = meta.session;
   if (meta.footnote) clean.footnote = meta.footnote;
   if (
     !clean.bookmark &&
@@ -754,6 +760,7 @@ function encodeMeta(meta: NoteMeta): string {
     !clean.sent &&
     !clean.excluded &&
     !clean.images &&
+    !clean.session &&
     !clean.footnote
   ) {
     return "";

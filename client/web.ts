@@ -2077,3 +2077,27 @@ export function onWindowMove(onMove: () => void): () => void {
     window.removeEventListener("resize", listener);
   };
 }
+
+/**
+ * Calls `onDismiss` when the pointer goes down outside every element in `containers`, or when
+ * Escape is pressed. No-op off the web.
+ */
+export function watchDismiss(containers: readonly unknown[], onDismiss: () => void): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const onDown: DomListener = (event) => {
+    const inside = containers.some((container) => {
+      const el = container as Partial<DomElement> | null | undefined;
+      return typeof el?.contains === "function" && el.contains(event.target);
+    });
+    if (!inside) onDismiss();
+  };
+  const onKey: DomListener = (event) => {
+    if (event.key === "Escape") onDismiss();
+  };
+  document.addEventListener("pointerdown", onDown, true);
+  document.addEventListener("keydown", onKey, true);
+  return () => {
+    document.removeEventListener("pointerdown", onDown, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+}

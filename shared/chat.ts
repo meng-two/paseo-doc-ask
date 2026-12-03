@@ -547,7 +547,7 @@ export function annotateChat(
   heading: string,
   subject: string,
   answer: string,
-  options: { comment?: boolean; excluded?: boolean; images?: string[] } = {},
+  options: { comment?: boolean; excluded?: boolean; images?: string[]; session?: string } = {},
 ): { comments: string; id: string } {
   const id = nextFootnoteLabel(comments);
   const existing = comments.replace(/\s+$/, "");
@@ -558,6 +558,7 @@ export function annotateChat(
     ...(options.comment ? { comment: true } : {}),
     ...(options.comment && options.excluded ? { excluded: true } : {}),
     ...(options.comment && options.images?.length ? { images: options.images } : {}),
+    ...(options.session ? { session: options.session } : {}),
   };
   return { comments: setNoteMeta(appended, id, meta) ?? appended, id };
 }

@@ -297,8 +297,9 @@ function DocAskViewer(props: PluginFilePanelProps) {
         ...(n.meta.images?.length ? { images: n.meta.images } : {}),
       }));
       let answer: string;
+      let agentId: string | undefined;
       try {
-        ({ answer } = await explainToEnd(startExplain, waitExplain, {
+        ({ answer, agentId } = await explainToEnd(startExplain, waitExplain, {
           workspaceId,
           path: file.path,
           document: latestText.current,
@@ -318,7 +319,8 @@ function DocAskViewer(props: PluginFilePanelProps) {
         stopFollowing();
       }
 
-      const failed = (status: string): Message => ({ kind: "failed", title, status, answer, note });
+      const sessionField = agentId ? { agentId } : {};
+      const failed = (status: string): Message => ({ kind: "failed", title, status, answer, note, ...sessionField });
       const save = async (): Promise<Message> => {
         let latest: string;
         let latestComments: string;
@@ -334,8 +336,13 @@ function DocAskViewer(props: PluginFilePanelProps) {
           const inComments = hasCommentFile && definesFootnote(latestComments, anchor.label);
           // A follow-up asked about a passage of the footnote names that passage under its heading.
           const quote = anchor.whole ? undefined : anchor.text;
-          const next = appendToFootnote(inComments ? latestComments : latest, anchor.label, label, subject, answer, quote);
-          if (next === null) return failed("저장 실패: 이 각주를 찾지 못했습니다.");
+          const appended = appendToFootnote(inComments ? latestComments : latest, anchor.label, label, subject, answer, quote);
+          if (appended === null) return failed("저장 실패: 이 각주를 찾지 못했습니다.");
+          const existingMeta =
+            prepareFootnotes("", inComments ? latestComments : latest).notes.find((n) => n.label === anchor.label)?.meta ?? {};
+          const next = agentId
+            ? (setNoteMeta(appended, anchor.label, { ...existingMeta, session: agentId }) ?? appended)
+            : appended;
           try {
             if (inComments) {
               const { status } = await writeComments({ path: file.path, text: next, base: latestComments });
@@ -348,7 +355,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
           } catch (cause) {
             return failed(writeFailure(cause));
           }
-          return { kind: "saved", title, status: "각주에 추가했습니다.", answer, note };
+          return { kind: "saved", title, status: "각주에 추가했습니다.", answer, note, ...sessionField };
         }
 
         const at =
@@ -356,10 +363,10 @@ function DocAskViewer(props: PluginFilePanelProps) {
             ? locateSelection(latest, anchor.range, anchor.text)
             : locateRendered(latest, anchor.text, anchor.hint);
         if (!at) return failed("저장 실패: 선택한 부분을 원문에서 찾지 못했습니다.");
-        const annotated = annotate(latest, latestComments, at, label, subject, answer);
+        const annotated = annotate(latest, latestComments, at, label, subject, answer, agentId ? { session: agentId } : {});
         const failure = await saveAnnotated(latest, latestComments, annotated);
         if (failure) return failed(failure);
-        return { kind: "saved", title, status: "문서에 반영했습니다.", answer, note: annotated.id };
+        return { kind: "saved", title, status: "문서에 반영했습니다.", answer, note: annotated.id, ...sessionField };
       };
       // Once the answer is kept, the instructions that went with it count as sent.
       const saveAndMark = async (): Promise<Message> => {
