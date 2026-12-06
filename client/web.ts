@@ -595,6 +595,24 @@ export function watchYesNoKeys(onAnswer: (yes: boolean) => void): () => void {
   return () => window.removeEventListener("keydown", key, true);
 }
 
+/**
+ * Ctrl+Tab while focus is inside `node`: calls `onToggle` and keeps the key from anything else
+ * (Paseo's shortcuts, focus moves). Returns the cleanup.
+ */
+export function watchCtrlTab(node: unknown, onToggle: () => void): () => void {
+  if (Platform.OS !== "web" || !node) return () => {};
+  const root = node as DomElement;
+  const key: DomListener = (event) => {
+    if (event.key !== "Tab" || !event.ctrlKey || event.altKey || event.metaKey) return;
+    if (!root.contains(event.target)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation?.();
+    onToggle();
+  };
+  window.addEventListener("keydown", key, true);
+  return () => window.removeEventListener("keydown", key, true);
+}
+
 interface LocatedMark {
   /** The highlighted text, which is painted. */
   range: DomRange;

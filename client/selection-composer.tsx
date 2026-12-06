@@ -9,7 +9,7 @@ import { textareaKeys } from "./textarea-keys";
 import type { Theme } from "./doc-ask-panel";
 import { newTempNoteId, useTempNotes } from "./temp-notes";
 import { trackPending, usePendingPassages } from "./pending-passages";
-import { ASK_ACTIONS, caretToEnd, holdHighlight, keepSelectionOnPress, type PendingPainter, paintPending, paintTempNotes, type TempPainter, watchSelection } from "./web";
+import { ASK_ACTIONS, caretToEnd, holdHighlight, keepSelectionOnPress, type PendingPainter, paintPending, paintTempNotes, type TempPainter, watchCtrlTab, watchSelection } from "./web";
 
 /**
  * The box that opens where a selection ends, shared by documents and agent answers: a focused
@@ -328,6 +328,12 @@ export function SelectionComposer({
   };
   // Pressing a button must not blur the text field first.
   useEffect(() => keepSelectionOnPress(bar.current), [draft.id]);
+  // Ctrl+Tab flips whether the instruction goes out with the next message.
+  const hasToggle = !!onComment && nextMessageToggle;
+  useEffect(
+    () => (hasToggle ? watchCtrlTab(bar.current, () => setExcluded((value) => !value)) : undefined),
+    [draft.id, hasToggle],
+  );
 
   /** Whether the pasted images are all stored; until then nothing is sent. */
   const imagesReady = () => {
@@ -523,8 +529,8 @@ export function SelectionComposer({
             icon={excluded ? "Ban" : "Send"}
             label={
               excluded
-                ? `${nextLabel}에서 제외: 이 ${commentLabel}는 보내지 않는다. 누르면 포함`
-                : `${nextLabel}에 포함: 이 ${commentLabel}를 ${nextLabel}에 붙여 보낸다. 누르면 제외`
+                ? `${nextLabel}에서 제외: 이 ${commentLabel}는 보내지 않는다. 누르면 포함 (Ctrl+Tab)`
+                : `${nextLabel}에 포함: 이 ${commentLabel}를 ${nextLabel}에 붙여 보낸다. 누르면 제외 (Ctrl+Tab)`
             }
             theme={theme}
             align="left"
@@ -555,7 +561,7 @@ export function SelectionComposer({
           />
         ) : null}
         <Text style={styles.hint} numberOfLines={1}>
-          {saving ? "저장 중…" : attachments.uploading ? "이미지 올리는 중…" : `Enter 질문(비면 설명)${onComment ? ` · Ctrl+Enter ${commentLabel}${draft.editLabel ? " 저장" : ""}` : ""} · Shift+Enter 줄바꿈 · Esc 취소`}
+          {saving ? "저장 중…" : attachments.uploading ? "이미지 올리는 중…" : `Enter 질문(비면 설명)${onComment ? ` · Ctrl+Enter ${commentLabel}${draft.editLabel ? " 저장" : ""}` : ""}${hasToggle ? " · Ctrl+Tab 포함/제외" : ""} · Shift+Enter 줄바꿈 · Esc 취소`}
         </Text>
       </View>
       <View accessibilityLabel="크기 조절" style={styles.gripArea} {...grip}>
