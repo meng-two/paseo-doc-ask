@@ -603,14 +603,54 @@ export function watchCtrlTab(node: unknown, onToggle: () => void): () => void {
   if (Platform.OS !== "web" || !node) return () => {};
   const root = node as DomElement;
   const key: DomListener = (event) => {
-    if (event.key !== "Tab" || !event.ctrlKey || event.altKey || event.metaKey) return;
-    if (!root.contains(event.target)) return;
+    if (!isCtrlTab(event) || !root.contains(event.target)) return;
     event.preventDefault();
     event.stopImmediatePropagation?.();
     onToggle();
   };
   window.addEventListener("keydown", key, true);
-  return () => window.removeEventListener("keydown", key, true);
+  claimCtrlTab(root);
+  return () => {
+    window.removeEventListener("keydown", key, true);
+    releaseCtrlTab(root);
+  };
+}
+
+function isCtrlTab(event: DomEvent): boolean {
+  return event.key === "Tab" && !!event.ctrlKey && !event.altKey && !event.metaKey;
+}
+
+/** Fields whose Ctrl+Tab is theirs, not Paseo's. */
+const ctrlTabRoots = new Set<DomElement>();
+let restoreComposing: (() => void) | null = null;
+
+/**
+ * Paseo's shortcut listener is on the window's capture phase and registered before any plugin,
+ * so it sees the key first; it skips keys pressed while an input method is composing. While a
+ * field claims Ctrl+Tab, a Ctrl+Tab in it reads as composing, so Paseo leaves it alone.
+ */
+function claimCtrlTab(root: DomElement): void {
+  ctrlTabRoots.add(root);
+  if (restoreComposing) return;
+  const proto = (globalThis as { KeyboardEvent?: { prototype: object } }).KeyboardEvent?.prototype;
+  const original = proto && Object.getOwnPropertyDescriptor(proto, "isComposing");
+  const get = original?.get;
+  if (!proto || !original || !get) return;
+  Object.defineProperty(proto, "isComposing", {
+    ...original,
+    get(this: DomEvent) {
+      if (isCtrlTab(this) && [...ctrlTabRoots].some((r) => r.contains(this.target))) return true;
+      return get.call(this);
+    },
+  });
+  restoreComposing = () => Object.defineProperty(proto, "isComposing", original);
+}
+
+function releaseCtrlTab(root: DomElement): void {
+  ctrlTabRoots.delete(root);
+  if (ctrlTabRoots.size || !restoreComposing) return;
+  restoreComposing();
+  restoreComposing = null;
 }
 
 interface LocatedMark {
