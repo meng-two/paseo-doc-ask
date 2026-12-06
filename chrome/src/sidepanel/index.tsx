@@ -459,7 +459,7 @@ function MessageArea({ state, notes, send }: { state: PanelState; notes: Footnot
       {message.kind === "pending" && note && <div className="request-title">{message.title}</div>}
       {note && message.kind !== "failed" ? (
         <>
-          <NoteView note={note} send={send} asking={state.asking.filter((entry) => entry.label === note.label)} />
+          <NoteView page={state.page?.url ?? ""} note={note} send={send} asking={state.asking.filter((entry) => entry.label === note.label)} />
           {/* A follow-up being written shows below the footnote it will join, as in the plugin. */}
           {message.kind === "pending" && (
             <div className="unit">
@@ -483,12 +483,23 @@ function MessageArea({ state, notes, send }: { state: PanelState; notes: Footnot
   );
 }
 
+/** Follow-up questions being written, by page and footnote, so a tab switch keeps them; memory only. */
+const savedDrafts = new Map<string, string>();
+
 /** One footnote: its first answer and each follow-up as cards, then the follow-up box. */
-function NoteView({ note, send, asking = [] }: { note: Footnote; send: Send; asking?: Asking[] }) {
+function NoteView({ page, note, send, asking = [] }: { page: string; note: Footnote; send: Send; asking?: Asking[] }) {
   const units = splitFollowUps(note.content);
   const { kind, subject } = noteTitle(note);
   const [confirming, setConfirming] = useState(false);
-  const [question, setQuestion] = useState("");
+  const draftKey = `${page}\n${note.label}`;
+  const [draft, setDraft] = useState({ key: draftKey, text: savedDrafts.get(draftKey) ?? "" });
+  // Another page or footnote in the same place: show its own draft.
+  const question = draft.key === draftKey ? draft.text : (savedDrafts.get(draftKey) ?? "");
+  const setQuestion = (text: string) => {
+    if (text) savedDrafts.set(draftKey, text);
+    else savedDrafts.delete(draftKey);
+    setDraft({ key: draftKey, text });
+  };
   const [picked, setPicked] = useState<{ text: string; top: number; range: Range } | null>(null);
   const container = useRef<HTMLDivElement>(null);
   // Passages asked about show highlighted from the moment they are asked, until the answer is in.

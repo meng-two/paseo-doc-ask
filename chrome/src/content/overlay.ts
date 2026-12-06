@@ -135,6 +135,11 @@ export class Overlay {
     style.textContent = STYLE;
     this.root.append(style);
     document.documentElement.append(this.host);
+    // Typing in the box is not for the page: Gmail, for one, cancels keypress (no text goes in)
+    // and runs its own shortcuts such as `?` when the keys reach it.
+    for (const type of ["keydown", "keypress", "keyup", "beforeinput", "input"]) {
+      this.host.addEventListener(type, (event) => event.stopPropagation());
+    }
     window.addEventListener("scroll", () => this.place(), { passive: true, capture: true });
     window.addEventListener("resize", () => this.place(), { passive: true });
   }
