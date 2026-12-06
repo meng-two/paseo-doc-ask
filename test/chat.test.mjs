@@ -114,28 +114,37 @@ test("unsentComments quotes only the reader's comments not sent yet, and markSen
   comments = annotateChat(comments, text, "m", { from: 11, to: 13 }, "주석", "캐시", "예시 필요", { comment: true }).comments;
   comments = annotateChat(comments, "다른 답", "other", { from: 0, to: 2 }, "주석", "다른", "무관", { comment: true }).comments;
 
-  // "m" is the latest answer, "other" came three turns ago: oldest answer first.
+  // "m" is the latest answer, "other" came three turns ago: each headed by its number and its answer's age.
   const answers = new Map([
     ["m", { text, turnsAgo: 1 }],
     ["other", { text: "다른 답", turnsAgo: 3 }],
   ]);
   const pending = unsentComments(chatNotes(comments), answers);
-  assert.deepEqual(pending.labels, ["4", "2", "3"]);
+  assert.deepEqual(pending.labels, ["2", "3", "4"]);
   assert.deepEqual(pending.items, [
-    { quote: "다른", comment: "무관", turnsAgo: 3 },
     { quote: "멱등성", comment: "동의함", turnsAgo: 1 },
     { quote: "캐시", comment: "예시 필요", turnsAgo: 1 },
+    { quote: "다른", comment: "무관", turnsAgo: 3 },
   ]);
   assert.equal(
     pending.block,
-    "### 3턴 전 답변\n\n> 다른 답\n>\n> 그 중:\n> > 다른\n\n무관\n\n### 직전 답변\n\n" +
-      "> 멱등성은 중요하다. 캐시는 어렵다.\n>\n> 그 중:\n> > 멱등성\n\n동의함\n\n" +
-      "> 멱등성은 중요하다. 캐시는 어렵다.\n>\n> 그 중:\n> > 캐시\n\n예시 필요",
+    "### 지시 1 (직전 답변)\n\n> 멱등성은 중요하다. 캐시는 어렵다.\n>\n> 그 중:\n> > 멱등성\n\n동의함\n\n" +
+      "### 지시 2 (직전 답변)\n\n> 멱등성은 중요하다. 캐시는 어렵다.\n>\n> 그 중:\n> > 캐시\n\n예시 필요\n\n" +
+      "### 지시 3 (3턴 전 답변)\n\n> 다른 답\n>\n> 그 중:\n> > 다른\n\n무관",
+  );
+  // A sent attachment's list reads each one's answer age back from its heading.
+  assert.deepEqual(
+    sentDirectives(chatNotes(comments), directivesAttachment(pending).text, pending.labels).map((e) => [e.label, e.turnsAgo]),
+    [
+      ["2", 1],
+      ["3", 1],
+      ["4", 3],
+    ],
   );
 
   // A list for switching them shows held-back ones too: those going out by number, then the rest.
   const heldBack = setNoteMeta(comments, "2", { ...chatNotes(comments).find((n) => n.label === "2").meta, excluded: true });
-  assert.deepEqual(unsentComments(chatNotes(heldBack), answers).labels, ["4", "3"]);
+  assert.deepEqual(unsentComments(chatNotes(heldBack), answers).labels, ["3", "4"]);
   assert.deepEqual(
     unsentDirectives(chatNotes(heldBack), answers).map(({ label, turnsAgo }) => [label, turnsAgo]),
     [
@@ -266,7 +275,7 @@ test("an instruction on a footnote's passage goes out with its answer, quoting b
   // The footnote's paragraph goes with its passage; the answer's passage stays alone.
   assert.equal(
     pending.block,
-    "### 직전 답변\n\n> 멱등성\n>\n> 각주(설명: 멱등성) 중:\n> > 같은 요청을 여러 번 보내도 결과가 같다.\n> >\n> > 그 중:\n> > > 여러 번 보내도\n\n예시로",
+    "### 지시 1 (직전 답변)\n\n> 멱등성\n>\n> 각주(설명: 멱등성) 중:\n> > 같은 요청을 여러 번 보내도 결과가 같다.\n> >\n> > 그 중:\n> > > 여러 번 보내도\n\n예시로",
   );
   assert.deepEqual(pending.items, [{ quote: "여러 번 보내도", comment: "예시로", turnsAgo: 1 }]);
   // Painted in the side panel, not on the answer: the answer keeps only the explanation.
@@ -291,14 +300,14 @@ test("chatMarks marks instructions already sent so they are drawn apart", () => 
   );
 });
 
-test("unsentComments sends comments on answers of unknown age first", () => {
+test("unsentComments names an answer of unknown age as such", () => {
   let comments = annotateChat("", "옛 답", "old", { from: 0, to: 1 }, "주석", "옛", "옛 지시", { comment: true }).comments;
   comments = annotateChat(comments, "새 답", "new", { from: 0, to: 1 }, "주석", "새", "새 지시", { comment: true }).comments;
   const pending = unsentComments(chatNotes(comments), new Map([["new", { text: "새 답", turnsAgo: 1 }]]));
   // The old answer's text is not known, so its passage goes without a paragraph.
   assert.equal(
     pending.block,
-    "### 이전 답변(시점 확인 안 됨)\n\n> 옛\n\n옛 지시\n\n### 직전 답변\n\n> 새 답\n>\n> 그 중:\n> > 새\n\n새 지시",
+    "### 지시 1 (이전 답변(시점 확인 안 됨))\n\n> 옛\n\n옛 지시\n\n### 지시 2 (직전 답변)\n\n> 새 답\n>\n> 그 중:\n> > 새\n\n새 지시",
   );
 });
 
@@ -322,7 +331,7 @@ test("an empty comment sends only its quoted passage", () => {
   const comments = annotateChat("", "멱등성은 중요하다.", "m", { from: 0, to: 3 }, "지시", "멱등성", "", { comment: true }).comments;
   const pending = unsentComments(chatNotes(comments), new Map([["m", { text: "멱등성은 중요하다.", turnsAgo: 1 }]]));
   assert.deepEqual(pending.items, [{ quote: "멱등성", comment: "", turnsAgo: 1 }]);
-  assert.equal(pending.block, "### 직전 답변\n\n> 멱등성은 중요하다.\n>\n> 그 중:\n> > 멱등성");
+  assert.equal(pending.block, "### 지시 1 (직전 답변)\n\n> 멱등성은 중요하다.\n>\n> 그 중:\n> > 멱등성");
 });
 
 test("paragraphAround takes the paragraph, list item or table row, cut around the passage", () => {

@@ -34,11 +34,18 @@ export const explainRpc = defineRpc({
     elements: z.array(z.object({ id: z.string(), tag: z.string(), ancestor: z.boolean() })).max(200).optional(),
     /**
      * The reader's instructions (지시) on the document or page not yet sent with a question and
-     * not held back: each passage and what the reader wrote about it. They go out once, with the
-     * next question.
+     * not held back, by their number: each passage and what the reader wrote about it. They go
+     * out once, with the next question.
      */
     readerNotes: z
-      .array(z.object({ quote: z.string(), comment: z.string(), images: imageIdsSchema.optional() }))
+      .array(
+        z.object({
+          number: z.number().int().optional(),
+          quote: z.string(),
+          comment: z.string(),
+          images: imageIdsSchema.optional(),
+        }),
+      )
       .max(100)
       .optional(),
     /** Images pasted with the question or request, by stored id (`imageSaveRpc`). */

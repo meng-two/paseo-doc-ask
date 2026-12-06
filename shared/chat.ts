@@ -70,7 +70,7 @@ export const directivesSource = defineAttachmentSource({
 });
 
 const DIRECTIVES_HEADER =
-  "[이전 답변에 대한 사용자 지시] 각 소제목은 그 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 각 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 인용 안에 \"그 중:\"과 한 단계 더 깊은 인용이 있으면, 바깥 인용은 구절이 든 단락(길면 앞뒤를 …로 자름)이고 지시는 안쪽 인용의 구절에 대한 것이다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다.";
+  "[이전 답변에 대한 사용자 지시] 각 소제목은 지시 번호(사용자가 지시를 단 순서)와, 그 지시가 달린 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 사용자가 이 메시지에서 \"N번 지시\"라고 하면 이 번호다. 인용 안에 \"그 중:\"과 한 단계 더 깊은 인용이 있으면, 바깥 인용은 구절이 든 단락(길면 앞뒤를 …로 자름)이고 지시는 안쪽 인용의 구절에 대한 것이다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다.";
 
 /**
  * The attachment carrying `pending` instructions; its id changes whenever what goes out does.
@@ -132,7 +132,9 @@ export function sentDirectives(notes: Footnote[], text: string, labels: readonly
 /** The age `answerAge` named in the last answer heading of a sent attachment's `text` before `at`. */
 function sentAgeAt(text: string, at: number): number | undefined {
   let name: string | undefined;
-  for (const match of text.slice(0, at).matchAll(/^### (직전 답변|\d+턴 전 답변|이전 답변\(시점 확인 안 됨\))$/gm)) {
+  // "### 지시 3 (직전 답변)", or before instructions were numbered "### 직전 답변".
+  const heading = /^### (?:지시 \d+ \()?(직전 답변|\d+턴 전 답변|이전 답변\(시점 확인 안 됨\))\)?$/gm;
+  for (const match of text.slice(0, at).matchAll(heading)) {
     name = match[1];
   }
   if (name === "직전 답변") return 1;
@@ -410,20 +412,25 @@ export function answerAge(turnsAgo: number | undefined): string {
 }
 
 /**
- * The reader's comments not yet sent to the agent and not held back, on every answer: grouped by answer, oldest
- * first, each group headed by how many turns ago its answer came, each passage quoted and
- * followed by its comment. `answers` tells the text (for passage order) and age of the answers it
- * knows; comments on others still go, after their passage alone. Null when there are none.
+ * The reader's comments not yet sent to the agent and not held back, on every answer, by their
+ * number (`directiveNumbers`): each headed by its number and how many turns ago its answer came,
+ * its passage quoted and followed by its comment. `answers` tells the text (for the paragraph
+ * around the passage) and age of the answers it knows; comments on others still go, after their
+ * passage alone. Null when there are none.
  */
 export function unsentComments(
   notes: Footnote[],
   answers: ReadonlyMap<string, AnswerInfo>,
 ): { block: string; labels: string[]; items: { quote: string; comment: string; turnsAgo?: number }[] } | null {
-  const answersInOrder = unsentByAnswer(notes, answers, false);
-  if (answersInOrder.length === 0) return null;
-  const entries = answersInOrder.flatMap(({ turnsAgo, entries }) => entries.map((entry) => ({ ...entry, turnsAgo })));
+  const numbers = directiveNumbers(notes);
+  const entries = unsentByAnswer(notes, answers, false)
+    .flatMap(({ turnsAgo, entries }) => entries.map((entry) => ({ ...entry, turnsAgo, number: numbers.get(entry.label) ?? 0 })))
+    .sort((a, b) => a.number - b.number);
+  if (entries.length === 0) return null;
   return {
-    block: answersInOrder.map(({ turnsAgo, entries }) => `### ${answerAge(turnsAgo)}\n\n${quoteComments(entries)}`).join("\n\n"),
+    block: entries
+      .map((entry) => `### 지시 ${entry.number} (${answerAge(entry.turnsAgo)})\n\n${quoteComments([entry])}`)
+      .join("\n\n"),
     labels: entries.map((entry) => entry.label),
     items: entries.map(({ quote, comment, footnote, turnsAgo }) => ({
       quote: footnote?.quote ?? quote,

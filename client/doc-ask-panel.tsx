@@ -27,6 +27,7 @@ import {
   appendToFootnote,
   commentPathOf,
   definesFootnote,
+  directiveNumbers,
   type Footnote,
   keptLength,
   locateRendered,
@@ -290,8 +291,13 @@ function DocAskViewer(props: PluginFilePanelProps) {
         );
       });
       // The reader's instructions still to go ride with this question, as in an agent conversation.
-      const outgoing = notesRef.current.filter((n) => n.meta.comment && !n.meta.sent && !n.meta.excluded);
+      // By their number, as the side panel shows them.
+      const numbers = directiveNumbers(notesRef.current);
+      const outgoing = notesRef.current
+        .filter((n) => numbers.has(n.label))
+        .sort((a, b) => (numbers.get(a.label) ?? 0) - (numbers.get(b.label) ?? 0));
       const readerNotes = outgoing.map((n) => ({
+        number: numbers.get(n.label) ?? 0,
         quote: n.passage ?? splitTitle(splitFollowUps(n.content)[0] ?? "")?.subject ?? "",
         comment: commentBody(n),
         ...(n.meta.images?.length ? { images: n.meta.images } : {}),

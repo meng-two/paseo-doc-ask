@@ -57,6 +57,26 @@ test("a web question carries the reader's notes on the page", () => {
   assert.match(prompt, /<reader_notes>\n> 가\n> 나\n예시로\n> 다\n<\/reader_notes>/);
 });
 
+test("numbered reader notes go under their number, as in a conversation", () => {
+  const prompt = buildPrompt(
+    "agent-web-3",
+    {
+      workspaceId: "w",
+      path: "docs/a.md",
+      document: "본문",
+      selection: "선택",
+      mode: "term",
+      readerNotes: [
+        { number: 1, quote: "가", comment: "예시로" },
+        { number: 2, quote: "나", comment: "표로" },
+      ],
+    },
+    "",
+    null,
+  );
+  assert.match(prompt, /<reader_notes>\n### 지시 1\n> 가\n예시로\n### 지시 2\n> 나\n표로\n<\/reader_notes>/);
+});
+
 test("a document question carries no elements block", () => {
   const prompt = buildPrompt(
     "agent-doc-1",
