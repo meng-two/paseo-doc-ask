@@ -18,7 +18,7 @@ import {
   unsentComments,
   unsentDirectives,
 } from "../shared/chat.ts";
-import { setNoteMeta } from "../shared/markdown.ts";
+import { directiveNumbers, setNoteMeta } from "../shared/markdown.ts";
 
 test("messageKey hashes the text, ignoring surrounding whitespace", () => {
   assert.equal(messageKey("같은 글"), messageKey("\n같은 글\n"));
@@ -133,15 +133,15 @@ test("unsentComments quotes only the reader's comments not sent yet, and markSen
       "> 멱등성은 중요하다. 캐시는 어렵다.\n>\n> 그 중:\n> > 캐시\n\n예시 필요",
   );
 
-  // A list for switching them shows held-back ones too, in the same order.
+  // A list for switching them shows held-back ones too: those going out by number, then the rest.
   const heldBack = setNoteMeta(comments, "2", { ...chatNotes(comments).find((n) => n.label === "2").meta, excluded: true });
   assert.deepEqual(unsentComments(chatNotes(heldBack), answers).labels, ["4", "3"]);
   assert.deepEqual(
     unsentDirectives(chatNotes(heldBack), answers).map(({ label, turnsAgo }) => [label, turnsAgo]),
     [
+      ["3", 1],
       ["4", 3],
       ["2", 1],
-      ["3", 1],
     ],
   );
 
@@ -150,6 +150,42 @@ test("unsentComments quotes only the reader's comments not sent yet, and markSen
   assert.deepEqual(unsentComments(chatNotes(partly), answers).labels, ["4"]);
   const sent = markSent(comments, pending.labels);
   assert.equal(unsentComments(chatNotes(sent), answers), null);
+});
+
+test("instructions are numbered in the order they joined; held back drops out, switched on again goes last", () => {
+  const text = "가 나 다 라";
+  let comments = annotateChat("", text, "m", { from: 0, to: 1 }, "설명", "가", "AI 설명").comments;
+  for (const from of [6, 0, 4]) {
+    comments = annotateChat(comments, text, "m", { from, to: from + 1 }, "지시", text[from], "x", { comment: true }).comments;
+  }
+  const numbers = (c) => [...directiveNumbers(chatNotes(c))];
+  const change = (c, label, patch) =>
+    setNoteMeta(c, label, { ...chatNotes(c).find((n) => n.label === label).meta, ...patch });
+  // Added order, not passage order; the AI explanation gets none.
+  assert.deepEqual(numbers(comments), [["2", 1], ["3", 2], ["4", 3]]);
+
+  comments = change(comments, "2", { excluded: true });
+  assert.deepEqual(numbers(comments), [["3", 1], ["4", 2]]);
+  // An instruction added after it was held back still comes before it once it is switched on.
+  comments = annotateChat(comments, text, "m", { from: 2, to: 3 }, "지시", "나", "y", { comment: true }).comments;
+  comments = change(comments, "2", { excluded: false });
+  assert.deepEqual(numbers(comments), [["3", 1], ["4", 2], ["5", 3], ["2", 4]]);
+  // Other changes keep the place; marking it unsent again puts it last.
+  comments = change(comments, "3", { bookmark: true });
+  assert.deepEqual(numbers(comments)[0], ["3", 1]);
+  comments = markSent(comments, ["3"]);
+  assert.deepEqual(numbers(comments), [["4", 1], ["5", 2], ["2", 3]]);
+  comments = change(comments, "3", { sent: false });
+  assert.deepEqual(numbers(comments), [["4", 1], ["5", 2], ["2", 3], ["3", 4]]);
+});
+
+test("instructions saved before numbering go by their label, ahead of later ones", () => {
+  const legacy =
+    '[^1]: **지시: a** <!-- doc-ask {"comment":true} -->\n\n    x\n\n' +
+    '[^2]: **지시: b** <!-- doc-ask {"comment":true,"excluded":true} -->\n\n    y\n';
+  const on = setNoteMeta(legacy, "2", { comment: true });
+  assert.deepEqual([...directiveNumbers(chatNotes(on))], [["1", 1], ["2", 2]]);
+  assert.equal(chatNotes(on).find((n) => n.label === "2").meta.queue, 2);
 });
 
 test("directivesAttachment carries the header and the block, with an id that follows the text", () => {

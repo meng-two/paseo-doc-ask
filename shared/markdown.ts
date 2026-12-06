@@ -656,6 +656,11 @@ export interface NoteMeta {
   sent?: boolean;
   /** An unsent comment the reader held back from their next message. */
   excluded?: boolean;
+  /**
+   * For an instruction waiting to go out: its place in line, given by `setNoteMeta` when it
+   * joined (made, switched back on, or made unsent again). Without it, its label stands in.
+   */
+  queue?: number;
   /** Images the reader pasted into their comment, by stored id. */
   images?: string[];
   /** The explainer agent ID that last answered this footnote. */
@@ -718,6 +723,7 @@ function splitMeta(firstLine: string): { rest: string; meta: NoteMeta } {
     if (parsed.comment === true) meta.comment = true;
     if (parsed.sent === true) meta.sent = true;
     if (parsed.excluded === true) meta.excluded = true;
+    if (typeof parsed.queue === "number" && Number.isFinite(parsed.queue)) meta.queue = parsed.queue;
     if (Array.isArray(parsed.images)) {
       const images = parsed.images.filter((id): id is string => typeof id === "string" && id !== "");
       if (images.length) meta.images = images;
@@ -749,6 +755,7 @@ function encodeMeta(meta: NoteMeta): string {
   if (meta.comment) clean.comment = true;
   if (meta.sent) clean.sent = true;
   if (meta.excluded) clean.excluded = true;
+  if (meta.queue !== undefined) clean.queue = meta.queue;
   if (meta.images?.length) clean.images = meta.images;
   if (meta.session) clean.session = meta.session;
   if (meta.footnote) clean.footnote = meta.footnote;
@@ -770,13 +777,52 @@ function encodeMeta(meta: NoteMeta): string {
   return ` <!-- doc-ask ${json} -->`;
 }
 
-/** Sets footnote `label`'s metadata in `text`; null when `text` does not define it. */
+/**
+ * Sets footnote `label`'s metadata in `text`; null when `text` does not define it. An instruction
+ * that starts waiting to go out takes the last place in line; one that stops waiting drops it.
+ */
 export function setNoteMeta(text: string, label: string, meta: NoteMeta): string | null {
   const lines = text.split("\n");
   const span = definitionSpan(lines, label);
   if (!span) return null;
-  lines[span.first] = lines[span.first].replace(META, "") + encodeMeta(meta);
+  const before = splitMeta(lines[span.first]).meta;
+  const { queue: _, ...rest } = meta;
+  let next: NoteMeta = rest;
+  if (waiting(meta)) {
+    if (!waiting(before)) next = { ...rest, queue: lastQueue(lines, label) + 1 };
+    else if (before.queue !== undefined) next = { ...rest, queue: before.queue };
+  }
+  lines[span.first] = lines[span.first].replace(META, "") + encodeMeta(next);
   return lines.join("\n");
+}
+
+/** Whether `meta` is an instruction waiting to go out: not sent, not held back. */
+const waiting = (meta: NoteMeta) => meta.comment === true && !meta.sent && !meta.excluded;
+
+/** Place in line of a waiting instruction: its `queue`, or for one from before queues its label. */
+const queueOf = (label: string, meta: NoteMeta) => meta.queue ?? (Number(label) || 0);
+
+/** The last place in line any footnote defined in `lines` but `except` holds or could hold. */
+function lastQueue(lines: string[], except: string): number {
+  let last = 0;
+  let inFence = false;
+  for (const line of lines) {
+    if (FENCE.test(line)) inFence = !inFence;
+    const def = inFence ? null : FOOTNOTE_DEF.exec(line);
+    if (def && def[1] !== except) last = Math.max(last, queueOf(def[1], splitMeta(def[2]).meta));
+  }
+  return last;
+}
+
+/**
+ * The numbers of the instructions waiting to go out, by label: 1, 2, … in the order they joined
+ * the line. Held-back and sent ones have none.
+ */
+export function directiveNumbers(notes: readonly Footnote[]): Map<string, number> {
+  const queued = notes
+    .filter((note) => waiting(note.meta))
+    .sort((a, b) => queueOf(a.label, a.meta) - queueOf(b.label, b.meta) || (Number(a.label) || 0) - (Number(b.label) || 0));
+  return new Map(queued.map((note, index) => [note.label, index + 1]));
 }
 
 /** A bookmarked footnote of a comment file, for the workspace bookmark list. */

@@ -3,6 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { answerAge, type DirectiveEntry } from "../shared/chat";
+import { directiveNumbers } from "../shared/markdown";
 import { useChatController } from "./chat-controller";
 import { includeCommentsEnabled, onChatSettingsChange, setIncludeComments } from "./chat-toggle";
 import { IconButton, type PressState } from "./controls";
@@ -45,6 +46,8 @@ export function DirectiveList({
   }, [controller, entries, notes]);
   const readOnly = sentAttachment !== undefined;
   const current = new Map(notes.map((note) => [note.label, note]));
+  // Numbers follow the switches live, though the rows stay where they were.
+  const numbers = directiveNumbers(notes);
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
 
   if (entries === null) return <Text style={[muted, { padding: 12 }]}>불러오는 중…</Text>;
@@ -63,6 +66,7 @@ export function DirectiveList({
         const gone = !note;
         const sent = note?.meta.sent === true;
         const excluded = note?.meta.excluded === true;
+        const number = readOnly ? undefined : numbers.get(entry.label);
         // A sent message's list is all sent; only a deletion since is worth telling there.
         const status = gone ? " · 삭제됨" : "";
         // A sent instruction is struck through instead of labelled.
@@ -122,6 +126,7 @@ export function DirectiveList({
                   ...struck,
                 }}
               >
+                {number !== undefined ? `${number}. ` : ""}
                 {entry.comment || "(구절만 가리킴)"}
               </Text>
               <Text numberOfLines={1} style={[muted, struck]}>

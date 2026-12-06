@@ -19,7 +19,7 @@ import {
   resetRpc,
 } from "../shared/explain";
 import { directoryOf } from "../shared/links";
-import { type Footnote, plainLine, splitTitle } from "../shared/markdown";
+import { directiveNumbers, type Footnote, plainLine, splitTitle } from "../shared/markdown";
 
 /** Height of the footnote list: about eight one-line rows. */
 const LIST_HEIGHT = 240;
@@ -213,10 +213,12 @@ ${notes?.message?.note ?? ""}`);
   // What an instruction goes out with: the next message, or on a document the next question.
   const next = chat ? "다음 메시지" : "다음 질문";
   const footnotes = notes.notes.filter((note) => !note.meta.comment);
-  // Instructions still to go come first; those already sent follow, muted.
+  // Instructions going out come first, by number; held-back ones next; those already sent last, muted.
+  const numbers = directiveNumbers(notes.notes);
+  const place = (note: Footnote) => numbers.get(note.label) ?? (note.meta.sent ? Infinity : Number.MAX_SAFE_INTEGER);
   const own = notes.notes
     .filter((note) => note.meta.comment)
-    .sort((a, b) => Number(a.meta.sent ?? false) - Number(b.meta.sent ?? false));
+    .sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
 
   // A sent instruction is struck through instead of labelled.
   const struck = { color: theme.colors.foregroundMuted, textDecorationLine: "line-through" as const };
@@ -262,11 +264,13 @@ ${notes?.message?.note ?? ""}`);
               backgroundColor: hovered ? theme.colors.surface2 : "transparent",
             })}
           >
-            <Text style={[styles.number, styles.mark, sent && { color: theme.colors.accent }]}>{sent ? "✓" : "•"}</Text>
+            <Text style={[styles.number, styles.mark, sent && { color: theme.colors.accent }]}>
+              {sent ? "✓" : (numbers.get(note.label) ?? "•")}
+            </Text>
           </Pressable>
         ) : (
           <Text style={[styles.number, sent && { color: theme.colors.accent }]}>
-            {sent ? "✓" : instruction ? "•" : note.number}
+            {sent ? "✓" : instruction ? (numbers.get(note.label) ?? "•") : note.number}
           </Text>
         )}
         <View style={styles.body}>

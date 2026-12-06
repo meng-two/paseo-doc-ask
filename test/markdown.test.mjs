@@ -282,7 +282,7 @@ test("a document comment keeps overlapping notes and adds only a reference there
 test("a document comment on free text is highlighted and marked as a comment", () => {
   const result = annotate("hello world\n", "", { from: 6, to: 11 }, "주석", "world", "좋다", { comment: true });
   assert.equal(result.doc, "hello ==world==[^1]\n");
-  assert.match(result.comments, /^\[\^1\]: \*\*주석: world\*\* <!-- doc-ask \{"comment":true\} -->/);
+  assert.match(result.comments, /^\[\^1\]: \*\*주석: world\*\* <!-- doc-ask \{"comment":true,"queue":1\} -->/);
 });
 
 test("a document instruction keeps being held back, and once sent is painted as sent", () => {

@@ -13,6 +13,7 @@ import {
   COMMENT_OPEN,
   type Footnote,
   type FootnotePassage,
+  directiveNumbers,
   locateRendered,
   MARK_CLOSE,
   MARK_OPEN,
@@ -442,18 +443,23 @@ export interface DirectiveEntry {
 }
 
 /**
- * Every unsent instruction, held back or not, in the order `unsentComments` sends them: for a
- * list the reader can switch them on and off in.
+ * Every unsent instruction, held back or not, for a list the reader can switch them on and off
+ * in: those going out by their number (`directiveNumbers`), then the held-back ones in the order
+ * `unsentComments` would send them.
  */
 export function unsentDirectives(notes: Footnote[], answers: ReadonlyMap<string, AnswerInfo>): DirectiveEntry[] {
-  return unsentByAnswer(notes, answers, true).flatMap(({ turnsAgo, entries }) =>
-    entries.map(({ label, quote, comment, footnote }) => ({
-      label,
-      quote: footnote?.quote ?? quote,
-      comment,
-      ...(turnsAgo !== undefined ? { turnsAgo } : {}),
-    })),
-  );
+  const numbers = directiveNumbers(notes);
+  const rank = (entry: DirectiveEntry) => numbers.get(entry.label) ?? Infinity;
+  return unsentByAnswer(notes, answers, true)
+    .flatMap(({ turnsAgo, entries }) =>
+      entries.map(({ label, quote, comment, footnote }) => ({
+        label,
+        quote: footnote?.quote ?? quote,
+        comment,
+        ...(turnsAgo !== undefined ? { turnsAgo } : {}),
+      })),
+    )
+    .sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
 }
 
 /** Unsent instructions grouped by answer, oldest answer first, each group in passage order. */
