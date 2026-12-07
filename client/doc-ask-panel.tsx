@@ -20,7 +20,7 @@ import {
   explainRpc,
   explainToEnd,
   explainWaitRpc,
-  type ExplainerModelConfig,
+  type SessionModelConfig,
   promptSettings,
 } from "../shared/explain";
 import {
@@ -442,7 +442,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
    * that agent is gone. Resolves true once handed over; failures show as toasts.
    */
   const addSession = useCallback(
-    async (anchor: Anchor, text: string, model?: ExplainerModelConfig): Promise<boolean> => {
+    async (anchor: Anchor, text: string, model?: SessionModelConfig): Promise<boolean> => {
       const prompt = sessionPrompt(`문서 \`${file.path}\``, anchor.text, text);
       let agentId: string;
       try {
@@ -929,7 +929,7 @@ interface PreviewProps {
    * Hands a selection to a session: a new one with `model`, else the document's current one;
    * resolves true once handed over, false when there is no current session to reuse.
    */
-  onSession: (anchor: Anchor, text: string, model?: ExplainerModelConfig) => Promise<boolean>;
+  onSession: (anchor: Anchor, text: string, model?: SessionModelConfig) => Promise<boolean>;
   /** Opens the agent of 세션 item `number`; false when it is not one. */
   openSessionOf: (number: number) => boolean;
   /** What editing footnote `number` starts from; null when it is not an instruction. */

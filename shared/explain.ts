@@ -141,8 +141,12 @@ export const sessionModelSettings = defineSettings({
     provider: z.string().default(""),
     model: z.string().default(""),
     thinkingOptionId: z.string().nullable().default(null),
+    /** The approval (permission) mode; null leaves the provider's default. */
+    modeId: z.string().nullable().default(null),
   }),
 });
+
+export type SessionModelConfig = z.output<typeof sessionModelSettings.schema>;
 
 export function defaultModelConfig(): ExplainerModelConfig {
   return {

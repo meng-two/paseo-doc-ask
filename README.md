@@ -25,7 +25,7 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
   - **Enter**: ask (empty input = explain)
   - **Ctrl+Enter**: save an instruction (지시), no AI now. It goes with your next question on the document (toggle per instruction); click its pink passage to edit it.
   - Buttons: explain, visualize, ask, instruction, new session
-  - **Session**: sends the passage and your text to the session agent last created on that document or conversation. With none, a gone one, or **Shift+click**, it creates a new Paseo agent: on an agent reply it copies that agent's model settings; on a document a dialog asks for the model. The new tab opens at the right end of the workspace. The passage keeps a **세션** item; clicking the passage or the item in the 주석 panel opens that session.
+  - **Session**: sends the passage and your text to the session agent last created on that document or conversation. With none, a gone one, or **Shift+click**, it creates a new Paseo agent: on an agent reply it copies that agent's model settings; on a document a dialog asks for the model and approval mode. The new tab opens at the right end of the workspace. The passage keeps a **세션** item; clicking the passage or the item in the 주석 panel opens that session.
   - Closing the box with text in it, without sending, keeps it as a **draft note** (blue passage; click to continue, delete with the trash button or by clearing the text). It never reaches the AI or the document.
 - Answers are saved as a highlight (`==text==[^n]`) in the document, and the footnote body goes to `<name>.comment.md` next to it.
 - The side **주석** panel lists footnotes. You can ask follow-ups, bookmark, add memos, or delete.

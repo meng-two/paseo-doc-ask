@@ -9,6 +9,7 @@ import {
   modelSettings,
   resetAllRpc,
   sameModelConfig,
+  type SessionModelConfig,
   sessionModelSettings,
 } from "../shared/explain";
 import type { PressState } from "./controls";
@@ -33,10 +34,18 @@ interface CatalogModel {
   defaultThinkingOptionId?: string;
 }
 
+interface CatalogMode {
+  id: string;
+  label: string;
+  description?: string;
+}
+
 interface CatalogProvider {
   provider: string;
   label: string;
   models: CatalogModel[];
+  modes: CatalogMode[];
+  defaultModeId: string | null;
 }
 
 function defaultThinkingOf(model: CatalogModel | undefined): string | null {
@@ -55,12 +64,15 @@ function ModelChooser({
   theme,
   value,
   onChange,
+  mode,
 }: {
   enabled: boolean;
   workspaceId: string;
   theme: Theme;
   value: ExplainerModelConfig;
   onChange: (next: ExplainerModelConfig) => void;
+  /** With it, the provider's approval modes are offered too; null means the provider's default. */
+  mode?: { value: string | null; onChange: (next: string | null) => void };
 }) {
   const paseo = usePaseo();
   const cwd = useWorkspace(workspaceId, (workspace) => workspace.directory);
@@ -87,6 +99,8 @@ function ModelChooser({
           provider: entry.provider,
           label: entry.label ?? entry.provider,
           models: (entry.models ?? []).filter((model) => model.isSelectable !== false),
+          modes: entry.modes ?? [],
+          defaultModeId: entry.defaultModeId ?? null,
         }))
         .filter((entry) => entry.models.length > 0);
     },
@@ -111,6 +125,8 @@ function ModelChooser({
   const selectProvider = (entry: CatalogProvider) => {
     const nextModel = entry.models.find((model) => model.isDefault) ?? entry.models[0];
     onChange({ provider: entry.provider, model: nextModel?.id ?? "", thinkingOptionId: defaultThinkingOf(nextModel) });
+    // Modes belong to a provider: another provider starts on its own default.
+    mode?.onChange(entry.defaultModeId);
     setSearch("");
   };
 
@@ -339,6 +355,63 @@ function ModelChooser({
               <Text style={styles.muted}>이 모델은 Effort 설정을 지원하지 않습니다.</Text>
             )}
           </View>
+
+          {mode && selectedEntry ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>승인 모드</Text>
+              {selectedEntry.modes.length > 0 ? (
+                <>
+                  <View style={styles.chips}>
+                    {selectedEntry.modes.map((option) => {
+                      const selected = option.id === (mode.value ?? selectedEntry.defaultModeId);
+                      return (
+                        <Pressable
+                          key={option.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          onPress={() => mode.onChange(option.id)}
+                          style={({ pressed, hovered }: PressState) => [
+                            styles.chip,
+                            {
+                              borderColor: selected ? theme.colors.accent : theme.colors.border,
+                              backgroundColor: selected
+                                ? theme.colors.accent
+                                : pressed
+                                  ? theme.colors.surface0
+                                  : hovered
+                                    ? theme.colors.surface1
+                                    : theme.colors.surface0,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: selected ? "600" : "400",
+                              color: selected ? theme.colors.accentForeground : theme.colors.foreground,
+                            }}
+                          >
+                            {option.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  {selectedEntry.modes.find((option) => option.id === (mode.value ?? selectedEntry.defaultModeId))
+                    ?.description ? (
+                    <Text style={styles.muted}>
+                      {
+                        selectedEntry.modes.find((option) => option.id === (mode.value ?? selectedEntry.defaultModeId))
+                          ?.description
+                      }
+                    </Text>
+                  ) : null}
+                </>
+              ) : (
+                <Text style={styles.muted}>이 프로바이더는 승인 모드를 지원하지 않습니다.</Text>
+              )}
+            </View>
+          ) : null}
         </>
       ) : !catalog.isLoading && !catalog.error ? (
         <Text style={styles.muted}>사용 가능한 프로바이더가 없습니다.</Text>
@@ -531,17 +604,17 @@ export function SessionModelModal({
   workspaceId: string;
   theme: Theme;
   onCancel: () => void;
-  onStart: (model: ExplainerModelConfig) => void;
+  onStart: (model: SessionModelConfig) => void;
 }) {
   const settings = useSettings(modelSettings);
   const saved = useSettings(sessionModelSettings);
   const open = passage !== null;
-  const [choice, setChoice] = useState<ExplainerModelConfig>(defaultModelConfig());
+  const [choice, setChoice] = useState<SessionModelConfig>({ ...defaultModelConfig(), modeId: null });
   const ready = settings.status === "ready" && saved.status !== "loading";
   useEffect(() => {
     if (!open) return;
     const last = saved.status === "ready" && saved.values.provider ? saved.values : null;
-    setChoice(last ?? (settings.status === "ready" ? settings.values : defaultModelConfig()));
+    setChoice(last ?? { ...(settings.status === "ready" ? settings.values : defaultModelConfig()), modeId: null });
     // Seed once per opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, ready]);
@@ -565,18 +638,25 @@ export function SessionModelModal({
   const start = () => {
     if (!canStart) return;
     // Kept on the host for the next session; a failed save only loses the default.
-    if (saved.status === "ready" && saved.revision && !sameModelConfig(saved.values, choice)) {
+    if (saved.status === "ready" && saved.revision && (!sameModelConfig(saved.values, choice) || saved.values.modeId !== choice.modeId)) {
       void saved.save(choice, saved.revision).catch((cause: unknown) => console.error("[doc-ask] Could not save the session model", cause));
     }
     onStart(choice);
   };
   return (
-    <Modal title="새 세션 모델" open={open} onOpenChange={(next) => !next && onCancel()}>
+    <Modal title="새 세션 모델·승인 모드" open={open} onOpenChange={(next) => !next && onCancel()}>
       <Modal.Content>
         <Text style={styles.muted} numberOfLines={3}>
           선택: {passage}
         </Text>
-        <ModelChooser enabled={open} workspaceId={workspaceId} theme={theme} value={choice} onChange={setChoice} />
+        <ModelChooser
+          enabled={open}
+          workspaceId={workspaceId}
+          theme={theme}
+          value={choice}
+          onChange={(next) => setChoice((current) => ({ ...current, ...next }))}
+          mode={{ value: choice.modeId, onChange: (modeId) => setChoice((current) => ({ ...current, modeId })) }}
+        />
         <View style={styles.buttons}>
           <Pressable accessibilityRole="button" onPress={onCancel}>
             <Text style={styles.secondary}>취소</Text>

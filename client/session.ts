@@ -1,5 +1,5 @@
 import type { PluginComposer } from "@getpaseo/plugin/client";
-import type { ExplainerModelConfig } from "../shared/explain";
+import type { SessionModelConfig } from "../shared/explain";
 import type { Footnote } from "../shared/markdown";
 import { pluginClient } from "./host";
 
@@ -25,8 +25,8 @@ export function agentModelOf(agentId: string): SessionModel | null {
 }
 
 /** A model picked in the session dialog. */
-export function pickedModel(config: ExplainerModelConfig): SessionModel {
-  return { provider: config.provider, model: config.model, thinking: config.thinkingOptionId, mode: null };
+export function pickedModel(config: SessionModelConfig): SessionModel {
+  return { provider: config.provider, model: config.model, thinking: config.thinkingOptionId, mode: config.modeId };
 }
 
 /** The first message of a session on `passage` of `source`, with what the reader typed. */
