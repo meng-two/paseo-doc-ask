@@ -2,10 +2,19 @@ import { explainCancelRpc, resetRpc } from "../../../shared/explain";
 import { findFoldersRpc, openInSystemRpc } from "../../../shared/links";
 import { type PermissionPrompt, permissionPromptsStream, permissionRespondRpc } from "../../../shared/permission";
 import { pageUrl, webWorkspaceRpc } from "../../../shared/web";
-import { AUTO, type ContentEvent, type ContentRequest, type PanelRequest, type PanelState, type Workspace } from "../messages";
+import {
+  AUTO,
+  type ContentEvent,
+  type ContentRequest,
+  type MenuAction,
+  type PageSelection,
+  type PanelRequest,
+  type PanelState,
+  type Workspace,
+} from "../messages";
 import { Daemon, message as describe } from "./daemon";
 import { Pages } from "./pages";
-import { handleTranslate, isTranslateRequest, type TranslateRequest } from "../translate/background";
+import { handleTranslate, isTranslateRequest, runExplain, type TranslateRequest } from "../translate/background";
 import { chooseWorkspace, type UrlRule } from "./resolve";
 
 /**
@@ -342,6 +351,75 @@ chrome.runtime.onMessage.addListener((request: ContentRequest | TranslateRequest
   }
   return false;
 });
+
+// --- right-click menu -----------------------------------------------------------------------
+
+/**
+ * The same actions as a drag, from the right-click menu on a selection: for pages where a drag
+ * opens nothing, as frames of other sites, PDFs, or pages that swallow the mouse.
+ */
+const MENU_ROOT = "doc-ask";
+const MENU: { action: MenuAction; title: string }[] = [
+  { action: "box", title: "질문하기…" },
+  { action: "term", title: "설명" },
+  { action: "visual", title: "시각화" },
+  { action: "translate", title: "번역하기" },
+];
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: MENU_ROOT, title: "문서 질문", contexts: ["selection"] });
+    for (const { action, title } of MENU) {
+      chrome.contextMenus.create({ id: `${MENU_ROOT}:${action}`, parentId: MENU_ROOT, title, contexts: ["selection"] });
+    }
+  });
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  const id = String(info.menuItemId);
+  if (!id.startsWith(`${MENU_ROOT}:`) || tab?.id === undefined) return;
+  const action = id.slice(MENU_ROOT.length + 1) as MenuAction;
+  // Answers go to the side panel, which opens only while the click still counts as a gesture.
+  if (action !== "translate") openPanel(tab.id);
+  void fromMenu(action, info, tab);
+});
+
+async function fromMenu(action: MenuAction, info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab): Promise<void> {
+  const taken = await chrome.tabs
+    .sendMessage(tab.id!, { type: "menu", action } satisfies ContentEvent, { frameId: info.frameId ?? 0 })
+    .catch(() => false);
+  if (taken === true) return;
+  // No content script there: ask with the text the menu saw. Its footnote shows in the panel.
+  const url = webPage(tab.url);
+  const selected = info.selectionText?.trim();
+  if (!url || !selected) return pages.notify("이 페이지에서는 사용할 수 없습니다.");
+  if (action === "translate") {
+    const response = await runExplain({
+      url,
+      title: tab.title ?? url,
+      selected,
+      context: selected,
+      from: 0,
+      to: selected.length,
+      prefix: "",
+      suffix: "",
+      trigger: "button",
+    });
+    return pages.notify("error" in response ? `번역 실패: ${response.error}` : `${selected} → ${response.record.result.meaning}`);
+  }
+  if (action === "box") pages.notify("이 위치에는 입력 상자를 열 수 없어 설명으로 요청합니다.");
+  const selection: PageSelection = {
+    url,
+    title: tab.title ?? url,
+    pageText: selected,
+    from: 0,
+    to: selected.length,
+    selected,
+    document: selected,
+    elements: [],
+  };
+  await pages.get(url).askPage(selection, action === "box" ? "term" : action);
+}
 
 // --- active tab -----------------------------------------------------------------------------
 

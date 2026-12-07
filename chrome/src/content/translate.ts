@@ -12,6 +12,7 @@ import {
   wordAt,
   wordsLayout,
 } from "../translate/logic";
+import { topTitle } from "./frame";
 import { iconButton, type Overlay } from "./overlay";
 import { offsetAt, type PageText, rangeAt, readPageText } from "./page-text";
 
@@ -134,6 +135,10 @@ export class Translator {
       clearTimeout(this.repaint);
       this.repaint = setTimeout(() => this.paint(), 400);
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    // The mode is per tab: a toggle in one frame reaches the others.
+    chrome.runtime.onMessage.addListener((event: { type?: string; on?: boolean }) => {
+      if (event.type === "tr.mode.set") this.setMode(!!event.on);
+    });
     void this.load();
   }
 
@@ -298,7 +303,7 @@ export class Translator {
     if (!selected.trim()) return;
     const input: TranslateInput = {
       url: this.pageUrl(),
-      title: document.title,
+      title: topTitle(),
       selected,
       context: contextOf(range, selected),
       from,

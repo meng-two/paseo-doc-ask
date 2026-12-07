@@ -1,6 +1,7 @@
 // Only pure helpers here: the content script runs on every page, so it stays small.
 import { anchorRange, type Footnote, splitFollowUps, splitTitle } from "../../../shared/markdown";
-import type { Asking, ContentEvent, ContentRequest, PageSelection } from "../messages";
+import type { Asking, ContentEvent, ContentRequest, MenuAction, PageSelection } from "../messages";
+import { topHref, topTitle } from "./frame";
 import { Overlay } from "./overlay";
 import { documentFor, elementsOf, offsetAt, type PageText, rangeAt, readPageText } from "./page-text";
 import { Translator } from "./translate";
@@ -52,7 +53,8 @@ function pageUrl(href: string): string {
 }
 
 const overlay = new Overlay();
-let url = pageUrl(location.href);
+/** The tab's page, also in a frame of it: footnotes belong to the page the tab shows. */
+let url = pageUrl(topHref() ?? location.href);
 const translator = new Translator(overlay, () => url, (x, y) => hitAt(x, y) !== null);
 let notes: Footnote[] = [];
 /** Passages of this page whose answers are being written. */
@@ -156,7 +158,7 @@ function captureRange(range: Range, shown = ""): { selection: PageSelection; ran
     range,
     selection: {
       url,
-      title: document.title,
+      title: topTitle(),
       pageText: page.text,
       from,
       to,
@@ -406,15 +408,33 @@ function reveal(label: string): void {
   setTimeout(() => CSS.highlights.delete(FLASH), 1200);
 }
 
-chrome.runtime.onMessage.addListener((event: ContentEvent) => {
-  if (event.type === "notes" && event.url === url) setNotes(event.notes);
+/**
+ * A choice in the right-click menu, for pages where a drag does not open the box. Answers whether
+ * this frame took it; otherwise the background asks with the menu's selected text instead.
+ */
+function fromMenu(action: MenuAction): boolean {
+  const captured = captureSelection();
+  if (!captured) return false;
+  if (action === "box") {
+    showBox(captured);
+    return true;
+  }
+  getSelection()?.removeAllRanges();
+  if (action === "translate") translator.translate(captured.range, "button");
+  else void send({ type: "ask", selection: captured.selection, mode: action });
+  return true;
+}
+
+chrome.runtime.onMessage.addListener((event: ContentEvent, _sender, respond) => {
+  if (event.type === "menu") respond(fromMenu(event.action));
+  else if (event.type === "notes" && event.url === url) setNotes(event.notes);
   else if (event.type === "asking" && event.url === url) {
     asking = event.asking;
     paint();
   }
   else if (event.type === "reveal") reveal(event.label);
   else if (event.type === "url.changed") {
-    const next = pageUrl(location.href);
+    const next = pageUrl(topHref() ?? location.href);
     if (next === url) return;
     url = next;
     overlay.closeBox();

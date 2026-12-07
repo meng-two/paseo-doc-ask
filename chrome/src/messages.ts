@@ -72,8 +72,13 @@ export type ContentRequest =
   | { type: "note.exclude"; url: string; label: string }
   | { type: "note.delete"; url: string; label: string };
 
+/** A right-click menu choice: open the 내용 입력 box, ask at once, or 번역. */
+export type MenuAction = "box" | AskMode | "translate";
+
 /** Background → content script. */
 export type ContentEvent =
+  /** Sent to the frame of the selection; it answers whether it took the action. */
+  | { type: "menu"; action: MenuAction }
   | { type: "notes"; url: string; notes: Footnote[] }
   | { type: "asking"; url: string; asking: Asking[] }
   | { type: "reveal"; label: string }

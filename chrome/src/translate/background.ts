@@ -37,7 +37,7 @@ function showBadge(tabId: number, on: boolean): void {
   if (on) void chrome.action.setBadgeBackgroundColor({ tabId, color: "#2f6fe0" }).catch(() => undefined);
 }
 
-async function runExplain(input: TranslateInput, redo?: number): Promise<TranslateResponse> {
+export async function runExplain(input: TranslateInput, redo?: number): Promise<TranslateResponse> {
   try {
     const stored = await recordsFor(input.url);
     if (redo === undefined) {
@@ -88,6 +88,7 @@ export function handleTranslate(request: TranslateRequest, tabId: number | undef
         const on = !tabs.includes(tabId);
         await setMode(tabId, on);
         respond({ on });
+        chrome.tabs.sendMessage(tabId, { type: "tr.mode.set", on }).catch(() => undefined);
       });
       return true;
   }
