@@ -9,6 +9,7 @@ import {
   modelSettings,
   resetAllRpc,
   sameModelConfig,
+  sessionModelSettings,
 } from "../shared/explain";
 import type { PressState } from "./controls";
 import type { Theme } from "./doc-ask-panel";
@@ -514,12 +515,9 @@ export function ModelPopover({
   );
 }
 
-/** The last model a new session was started with from a document, offered first next time. */
-let lastSessionModel: ExplainerModelConfig | null = null;
-
 /**
  * Asks which provider, model and effort a new session starts with, where no agent tab has one to
- * copy. It opens on the last choice, or the explainer's model.
+ * copy. It opens on the last choice, saved on the host, or else the explainer's model.
  */
 export function SessionModelModal({
   passage,
@@ -536,12 +534,14 @@ export function SessionModelModal({
   onStart: (model: ExplainerModelConfig) => void;
 }) {
   const settings = useSettings(modelSettings);
+  const saved = useSettings(sessionModelSettings);
   const open = passage !== null;
   const [choice, setChoice] = useState<ExplainerModelConfig>(defaultModelConfig());
-  const ready = settings.status === "ready";
+  const ready = settings.status === "ready" && saved.status !== "loading";
   useEffect(() => {
     if (!open) return;
-    setChoice(lastSessionModel ?? (ready ? settings.values : defaultModelConfig()));
+    const last = saved.status === "ready" && saved.values.provider ? saved.values : null;
+    setChoice(last ?? (settings.status === "ready" ? settings.values : defaultModelConfig()));
     // Seed once per opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, ready]);
@@ -564,7 +564,10 @@ export function SessionModelModal({
   );
   const start = () => {
     if (!canStart) return;
-    lastSessionModel = choice;
+    // Kept on the host for the next session; a failed save only loses the default.
+    if (saved.status === "ready" && saved.revision && !sameModelConfig(saved.values, choice)) {
+      void saved.save(choice, saved.revision).catch((cause: unknown) => console.error("[doc-ask] Could not save the session model", cause));
+    }
     onStart(choice);
   };
   return (

@@ -35,6 +35,7 @@ import {
   explainStream,
   modelSettings,
   promptSettings,
+  sessionModelSettings,
   resetAllRpc,
   resetRpc,
   sameModelConfig,
@@ -54,6 +55,7 @@ export default function contribute(server: PluginServerContext) {
   server.registerSettings(chatSettings);
   const settings = server.registerSettings(promptSettings);
   const modelConfig = server.registerSettings(modelSettings);
+  server.registerSettings(sessionModelSettings);
   setModelConfigReader(async () => {
     const state = await modelConfig.read();
     return state.status === "ready" ? state.values : defaultModelConfig();

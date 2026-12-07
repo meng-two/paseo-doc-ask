@@ -129,6 +129,21 @@ export const modelSettings = defineSettings({
 
 export type ExplainerModelConfig = z.output<typeof modelSettings.schema>;
 
+/**
+ * The model a new 세션 last started with where it had to be picked (from a document), offered
+ * first next time. An empty provider means none was picked yet.
+ */
+export const sessionModelSettings = defineSettings({
+  id: "session-model",
+  scope: "host",
+  version: 1,
+  schema: z.object({
+    provider: z.string().default(""),
+    model: z.string().default(""),
+    thinkingOptionId: z.string().nullable().default(null),
+  }),
+});
+
 export function defaultModelConfig(): ExplainerModelConfig {
   return {
     provider: DEFAULT_EXPLAINER_PROVIDER,
