@@ -4,7 +4,7 @@
   "description": "Select text in Markdown documents or agent replies to get AI explanations, visuals, and answers saved as footnotes.",
   "media": [],
   "requirements": {
-    "paseo": ">=0.16.0-beta.2"
+    "paseo": ">=0.20.0"
   },
   "build": [
     [

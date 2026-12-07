@@ -19,7 +19,7 @@
     "test": "node --import ./test/ts-resolve.mjs --test test/markdown.test.mjs test/git-policy.test.mjs test/search.test.mjs test/links.test.mjs test/folders.test.mjs test/chat.test.mjs test/permissions.test.mjs test/pool.test.mjs test/stream.test.mjs test/visuals.test.mjs test/temp-notes.test.mjs test/web.test.mjs test/images.test.mjs test/explain.test.mjs"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.16.0-beta.2",
+    "@getpaseo/plugin": "^0.20.0",
     "@tanstack/react-query": "^5.90.11",
     "@types/react": "~19.2.0",
     "react": "19.1.0",

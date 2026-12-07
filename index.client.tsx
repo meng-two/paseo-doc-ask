@@ -45,8 +45,8 @@ export default function contribute(client: PluginClientContext) {
       icon: "Bookmark",
       keywords: ["북마크", "각주", "bookmark", "footnote"],
       context: "workspace",
-      onSelect({ openPanel }) {
-        openPanel(BOOKMARKS_PANEL_ID);
+      onSelect({ workspaceLayout }) {
+        workspaceLayout.open({ panelId: BOOKMARKS_PANEL_ID });
       },
     }),
     // The renderer stays registered so rows drawn while annotations were on keep rendering; the

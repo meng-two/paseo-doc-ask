@@ -45,6 +45,17 @@ export function splitVisuals(text: string): Segment[] {
   return segments;
 }
 
+/**
+ * The only origins a visual frame may load scripts, styles, fonts and data from; everything else
+ * is blocked. The explainer is told to use these.
+ */
+export const VISUAL_ORIGINS = [
+  "https://cdn.jsdelivr.net",
+  "https://unpkg.com",
+  "https://cdnjs.cloudflare.com",
+  "https://esm.sh",
+] as const;
+
 /** Where a visual frame loads Mermaid from. */
 const MERMAID_MODULE = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
 

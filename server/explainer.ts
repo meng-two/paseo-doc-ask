@@ -11,6 +11,7 @@ import {
   type resetRpc,
   sameModelConfig,
 } from "../shared/explain";
+import { VISUAL_ORIGINS } from "../shared/visuals";
 import { readStoredImage } from "./image-store";
 import { READ_TOOLS, runDeciding, type Decide, type PermissionRequest } from "./permissions";
 import { permissionPrompts, type PermissionPrompts } from "./prompts";
@@ -47,7 +48,7 @@ const SYSTEM_PROMPT = [
   "  - 여러 항목의 속성 비교·정리: Markdown 표",
   "  - 절차, 흐름, 구조, 관계, 상태 변화, 시간 순서: ```mermaid 코드 블록 (flowchart, sequenceDiagram, stateDiagram, classDiagram, erDiagram, timeline, pie 등)",
   "  - 도형, 배치, 원리를 보여주는 정적인 그림이나 그래프: ```svg 코드 블록. 완결된 <svg> 하나, viewBox를 지정하고 width/height 속성은 생략한다.",
-  "  - 움직임, 상호작용, 3D, 함수 그래프 등 동적인 시각화: ```html 코드 블록. 그대로 실행되는 HTML(필요하면 <script>, <canvas>). 외부 라이브러리는 https://cdn.jsdelivr.net 같은 CDN에서 불러오고, 3D는 three.js를 쓴다. 높이는 400px 이하의 고정 px로 정하고 vh는 쓰지 않는다.",
+  "  - 움직임, 상호작용, 3D, 함수 그래프 등 동적인 시각화: ```html 코드 블록. 그대로 실행되는 HTML(필요하면 <script>, <canvas>). 외부 라이브러리는 " + VISUAL_ORIGINS.join(", ") + "에서만 불러오고(다른 출처는 차단된다), 3D는 three.js를 쓴다. 높이는 400px 이하의 고정 px로 정하고 vh는 쓰지 않는다.",
   "  - 실제 사진이나 스크린샷이 필요하면 ![설명](경로)로 워크스페이스에 있는 이미지 파일(절대 경로나 문서 기준 상대 경로)을 넣는다. 웹 이미지 URL은 존재가 확실할 때만 쓰고, 지어낸 URL은 쓰지 않는다.",
   "  - svg와 html의 색은 CSS 변수 var(--fg), var(--muted), var(--accent), var(--border), var(--surface), var(--bg)를 써서 라이트·다크 테마에 맞춘다.",
   "- 메시지에 <instructions>가 있으면 위 기본 규칙보다 그것을 우선한다.",

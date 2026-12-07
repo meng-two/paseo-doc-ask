@@ -16,7 +16,7 @@ A [Paseo](https://paseo.sh) plugin for reading Markdown with an AI at your side.
 paseo plugin add git:nasus1263/paseo-doc-ask
 ```
 
-Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins**). Requires Paseo `>=0.16.0-beta.2` and npm on the daemon's `PATH`.
+Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins**). Requires Paseo `>=0.20.0` and npm on the daemon's `PATH`.
 
 ## Usage
 
