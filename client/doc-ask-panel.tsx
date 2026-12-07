@@ -69,7 +69,7 @@ import { directoryOf } from "../shared/links";
 import { RichMarkdown, useLocalImages } from "./rich-markdown";
 import { followAnswer, newRequestId, openNotesPanel } from "./host";
 import { SessionModelModal } from "./model-popover";
-import { pickedModel, sessionPrompt, showAgentTab, startSession } from "./session";
+import { liveSessionOf, pickedModel, sendToSession, sessionPrompt, showAgentTab, startSession } from "./session";
 import {
   type Message,
   type NoteSelection,
@@ -436,19 +436,28 @@ function DocAskViewer(props: PluginFilePanelProps) {
   );
 
   /**
-   * Hands a selection and what the reader typed to a new agent in this workspace, run with
-   * `model`, and marks the passage with a 세션 item that opens it. Resolves true once the agent
-   * started; failures show as toasts.
+   * Hands a selection and what the reader typed to a session agent, and marks the passage with a
+   * 세션 item that opens it. With `model`, a new agent in this workspace runs with it; without, the
+   * document's current session (its latest 세션 item's agent) gets it, and nothing happens when
+   * that agent is gone. Resolves true once handed over; failures show as toasts.
    */
   const addSession = useCallback(
-    async (anchor: Anchor, text: string, model: ExplainerModelConfig): Promise<boolean> => {
+    async (anchor: Anchor, text: string, model?: ExplainerModelConfig): Promise<boolean> => {
+      const prompt = sessionPrompt(`문서 \`${file.path}\``, anchor.text, text);
       let agentId: string;
       try {
-        agentId = await startSession(workspaceId, pickedModel(model), sessionPrompt(`문서 \`${file.path}\``, anchor.text, text));
+        if (model) agentId = await startSession(workspaceId, pickedModel(model), prompt);
+        else {
+          const current = await liveSessionOf(notesRef.current);
+          if (!current) return false;
+          await sendToSession(workspaceId, current, prompt);
+          agentId = current;
+        }
       } catch (cause) {
-        toast.error(`세션을 시작하지 못했습니다: ${messageOf(cause)}`);
+        toast.error(`${model ? "세션을 시작하지" : "세션에 보내지"} 못했습니다: ${messageOf(cause)}`);
         return false;
       }
+      const done = model ? "새 세션을 시작했습니다." : "세션에 보냈습니다.";
       try {
         const [latest, latestComments] = await Promise.all([file.readText(), loadComments()]);
         const at =
@@ -460,10 +469,10 @@ function DocAskViewer(props: PluginFilePanelProps) {
         const failure = at
           ? await saveAnnotated(latest, latestComments, annotate(latest, latestComments, at, "세션", anchor.text, text, { agent: agentId }))
           : "선택한 부분을 원문에서 찾지 못했습니다.";
-        if (failure) toast.error(`세션은 시작했으나 항목을 남기지 못했습니다. ${failure}`);
-        else toast.show("새 세션을 시작했습니다.", { variant: "success" });
+        if (failure) toast.error(`${done} 다만 항목을 남기지 못했습니다. ${failure}`);
+        else toast.show(done, { variant: "success" });
       } catch (cause) {
-        toast.error(`세션은 시작했으나 항목을 남기지 못했습니다: ${messageOf(cause)}`);
+        toast.error(`${done} 다만 항목을 남기지 못했습니다: ${messageOf(cause)}`);
       }
       return true;
     },
@@ -916,8 +925,11 @@ interface PreviewProps {
   onEditComment: (label: string, comment: string, excluded: boolean, images: string[]) => Promise<boolean>;
   /** The workspace a new session starts in. */
   workspaceId: string;
-  /** Starts a session on a selection with the picked model; resolves true once started. */
-  onSession: (anchor: Anchor, text: string, model: ExplainerModelConfig) => Promise<boolean>;
+  /**
+   * Hands a selection to a session: a new one with `model`, else the document's current one;
+   * resolves true once handed over, false when there is no current session to reuse.
+   */
+  onSession: (anchor: Anchor, text: string, model?: ExplainerModelConfig) => Promise<boolean>;
   /** Opens the agent of 세션 item `number`; false when it is not one. */
   openSessionOf: (number: number) => boolean;
   /** What editing footnote `number` starts from; null when it is not an instruction. */
@@ -1064,9 +1076,11 @@ function PreviewView({
                 const picked = anchor();
                 if (picked) return onAction(picked, mode, typed, images);
               }}
-              onSession={(text) => {
+              onSession={async (text, { fresh }) => {
                 const picked = anchor();
                 if (!picked) return false;
+                // The current session takes it; with none (or Shift), a new one asks for its model.
+                if (!fresh && (await onSession(picked, text))) return true;
                 setSessionDraft({ draft, anchor: picked, text });
                 return true;
               }}

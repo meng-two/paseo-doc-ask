@@ -30,7 +30,7 @@ import {
 } from "../shared/markdown";
 import { DeleteNoteModal, MemoModal, QuestionModal, shortTitle, type Theme } from "./doc-ask-panel";
 import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
-import { agentModelOf, sessionPrompt, startSession } from "./session";
+import { agentModelOf, liveSessionOf, sendToSession, sessionPrompt, startSession } from "./session";
 import { type Message, type NotesActions, publishNotes, refreshNotes } from "./notes-store";
 
 /**
@@ -372,24 +372,38 @@ class ChatController {
   }
 
   /**
-   * Hands a selection and what the reader typed to a new agent in this agent's workspace, run
-   * with this agent's provider, model, effort, mode and options, and marks the passage with a
-   * 세션 item that opens it. `failure` is the error message, if any; `started` whether the agent was.
+   * Hands a selection and what the reader typed to this conversation's current session (the agent
+   * of its newest 세션 item), or, when `fresh` or that agent is gone, to a new agent in this agent's
+   * workspace run with this agent's provider, model, effort, mode and options. Marks the passage
+   * with a 세션 item that opens it. `failure` is the error message, if any; `started` whether the
+   * session got the passage.
    */
-  async addSession(selection: MessageSelection, text: string): Promise<{ started: boolean; failure: string | null }> {
+  async addSession(
+    selection: MessageSelection,
+    text: string,
+    fresh = false,
+  ): Promise<{ started: boolean; failure: string | null; reused: boolean }> {
     const range = locateRendered(selection.source, selection.selected, selection.hint);
-    const fail = (failure: string) => ({ started: false, failure });
+    const fail = (failure: string) => ({ started: false, failure, reused: false });
     if (!range) return fail("선택한 부분을 메시지에서 찾지 못했습니다.");
     const workspaceId = this.deps?.workspaceId;
     if (!workspaceId) return fail("이 에이전트의 워크스페이스를 찾지 못했습니다.");
-    const model = agentModelOf(this.agentId);
-    if (!model) return fail("이 에이전트의 모델 설정을 읽지 못했습니다.");
     const title = this.deps?.title;
+    const prompt = sessionPrompt(`에이전트${title ? ` "${title}"` : ""}의 답변`, selection.selected, text);
+    const current = fresh ? null : await liveSessionOf(this.notes());
+    const reused = current !== null;
     let agentId: string;
     try {
-      agentId = await startSession(workspaceId, model, sessionPrompt(`에이전트${title ? ` "${title}"` : ""}의 답변`, selection.selected, text));
+      if (current) {
+        await sendToSession(workspaceId, current, prompt);
+        agentId = current;
+      } else {
+        const model = agentModelOf(this.agentId);
+        if (!model) return fail("이 에이전트의 모델 설정을 읽지 못했습니다.");
+        agentId = await startSession(workspaceId, model, prompt);
+      }
     } catch (cause) {
-      return fail(`세션을 시작하지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`);
+      return fail(`${reused ? "세션에 보내지" : "세션을 시작하지"} 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
     try {
       const failure = await this.update(
@@ -398,11 +412,12 @@ class ChatController {
             .comments,
         "",
       );
-      return { started: true, failure: failure ? `세션은 시작했으나 항목을 남기지 못했습니다. ${failure}` : null };
+      return { started: true, reused, failure: failure ? `세션에 보냈으나 항목을 남기지 못했습니다. ${failure}` : null };
     } catch (cause) {
       return {
         started: true,
-        failure: `세션은 시작했으나 항목을 남기지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`,
+        reused,
+        failure: `세션에 보냈으나 항목을 남기지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`,
       };
     }
   }

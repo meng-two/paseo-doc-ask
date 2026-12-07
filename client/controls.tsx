@@ -1,6 +1,6 @@
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useEffect, useRef } from "react";
-import { Pressable, View } from "react-native";
+import { type GestureResponderEvent, Pressable, View } from "react-native";
 import type { Theme } from "./doc-ask-panel";
 import { hideTooltip, showTooltip } from "./web";
 
@@ -68,7 +68,8 @@ export function IconButton({
   color?: string;
   align?: "left" | "right";
   filled?: boolean;
-  onPress: () => void;
+  /** Gets the press event, which on the web tells modifier keys such as Shift. */
+  onPress: (event?: GestureResponderEvent) => void;
   /** Told when the pointer enters or leaves, for a floating parent that must stay open. */
   onHoverChange?: (over: boolean) => void;
 }) {
@@ -78,10 +79,10 @@ export function IconButton({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label}
-          onPress={() => {
+          onPress={(event) => {
             // A dialog or panel may open over the button; the pointer never leaves it.
             hover.onHoverOut();
-            onPress();
+            onPress(event);
           }}
           onHoverIn={() => {
             hover.onHoverIn();

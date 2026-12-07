@@ -190,12 +190,12 @@ export function ChatMessage({
               if (mode === "question" && !typed) setQuestion(selection);
               else return controller.askMessage(selection, mode, typed, images);
             }}
-            onSession={async (typed) => {
+            onSession={async (typed, { fresh }) => {
               const selection = picked();
               if (!selection) return false;
-              const { started, failure } = await controller.addSession(selection, typed);
+              const { started, failure, reused } = await controller.addSession(selection, typed, fresh);
               if (failure) toast.error(failure);
-              else toast.show("새 세션을 시작했습니다.", { variant: "success" });
+              else toast.show(reused ? "세션에 보냈습니다." : "새 세션을 시작했습니다.", { variant: "success" });
               return started;
             }}
           />

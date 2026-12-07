@@ -19,6 +19,11 @@ import { ASK_ACTIONS, caretToEnd, holdHighlight, keepSelectionOnPress, type Pend
  * text as the request when there is one, 질문, and saving the typed text as a comment.
  */
 
+/** Whether Shift was held for a press; only the web reports it. */
+function shiftHeld(event: GestureResponderEvent | undefined): boolean {
+  return (event?.nativeEvent as { shiftKey?: boolean } | undefined)?.shiftKey === true;
+}
+
 /** Wide enough for the key hint on one line next to the buttons. */
 const BAR_WIDTH = 480;
 const LINE_HEIGHT = 20;
@@ -278,10 +283,11 @@ export function SelectionComposer({
    */
   onAsk: (mode: AskMode, text: string | undefined, images: string[]) => Promise<unknown> | void;
   /**
-   * Hands the passage and the typed text to a new agent session (세션); resolves true when the box
-   * can close. Absent where there are no sessions.
+   * Hands the passage and the typed text to an agent session (세션): the view's current one, or a
+   * new one when `fresh` (Shift+click). Resolves true when the box can close. Absent where there
+   * are no sessions.
    */
-  onSession?: (text: string) => Promise<boolean> | boolean;
+  onSession?: (text: string, options: { fresh: boolean }) => Promise<boolean> | boolean;
   /** Closes the box; `submitted` once its text was sent. */
   onClose: (submitted?: boolean) => void;
   /** Whether closing waits for the reader to confirm dropping the typed text. */
@@ -360,11 +366,11 @@ export function SelectionComposer({
     }
   };
 
-  const session = async () => {
+  const session = async (fresh: boolean) => {
     if (saving || !onSession) return;
     setSaving(true);
     try {
-      if (await onSession(text.trim())) onClose(true);
+      if (await onSession(text.trim(), { fresh })) onClose(true);
     } finally {
       setSaving(false);
     }
@@ -570,11 +576,11 @@ export function SelectionComposer({
         {onSession && !draft.editLabel ? (
           <IconButton
             icon="MessageSquarePlus"
-            label="새 세션: 이 구절과 입력한 내용을 새 에이전트에게 보낸다. 구절에 세션 항목이 남고, 누르면 그 세션으로 이동한다"
+            label="세션: 이 구절과 입력한 내용을, 여기서 마지막으로 만든 세션 에이전트에게 보낸다. 세션이 없거나 사라졌으면 새로 만든다. Shift+클릭: 항상 새 세션에 보낸다. 구절에 세션 항목이 남고, 누르면 그 세션으로 이동한다"
             theme={theme}
             align="left"
             filled
-            onPress={() => void session()}
+            onPress={(event) => void session(shiftHeld(event))}
           />
         ) : null}
         {draft.tempId ? (

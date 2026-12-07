@@ -1,5 +1,6 @@
 import type { PluginComposer } from "@getpaseo/plugin/client";
 import type { ExplainerModelConfig } from "../shared/explain";
+import type { Footnote } from "../shared/markdown";
 import { pluginClient } from "./host";
 
 /**
@@ -53,6 +54,34 @@ export async function startSession(workspaceId: string, model: SessionModel, pro
   });
   showAgentTab(workspaceId, agent.id, { focus: false, toEnd: true });
   return agent.id;
+}
+
+/**
+ * The current session of a footnote file: the agent of its newest 세션 item (labels grow as items
+ * are added), while it still exists and is not archived; null otherwise.
+ */
+export async function liveSessionOf(notes: readonly Footnote[]): Promise<string | null> {
+  let newest: Footnote | undefined;
+  for (const note of notes) {
+    if (note.meta.agent && (!newest || Number(note.label) > Number(newest.label))) newest = note;
+  }
+  const agentId = newest?.meta.agent;
+  const client = pluginClient();
+  if (!agentId || !client) return null;
+  try {
+    const found = await client.paseo.agents.ref(agentId).refresh();
+    return found && !found.agent.archivedAt ? agentId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sends `prompt` to session `agentId` and shows its tab without switching to it. */
+export async function sendToSession(workspaceId: string, agentId: string, prompt: string): Promise<void> {
+  const client = pluginClient();
+  if (!client) throw new Error("연결되지 않았습니다.");
+  await client.paseo.agents.ref(agentId).send(prompt);
+  showAgentTab(workspaceId, agentId, { focus: false });
 }
 
 /** Paseo's own agent tab. */
