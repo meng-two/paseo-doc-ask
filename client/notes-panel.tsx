@@ -329,6 +329,16 @@ ${notes?.message?.note ?? ""}`);
             }}
           />
         ) : null}
+        {sessionAgent ? (
+          // Asks first, as 삭제 on an open footnote does; the agent itself is kept.
+          <IconButton
+            icon="Trash2"
+            label="세션 항목 삭제: 구절의 칠과 이 항목을 지운다. 에이전트는 그대로 둔다"
+            theme={theme}
+            align="right"
+            onPress={() => actions.deleteNote(note.label)}
+          />
+        ) : null}
         {note.meta.bookmark ? <Icon name="Star" size={13} color={theme.colors.statusWarning} /> : null}
       </Pressable>
     );
