@@ -244,6 +244,7 @@ export function SelectionComposer({
   nextLabel = "다음 메시지",
   onComment,
   onAsk,
+  onSession,
   onClose,
   closing = false,
   onSettleClose,
@@ -276,6 +277,11 @@ export function SelectionComposer({
    * Returns the request, while which the passage shows as pending; nothing when none started.
    */
   onAsk: (mode: AskMode, text: string | undefined, images: string[]) => Promise<unknown> | void;
+  /**
+   * Hands the passage and the typed text to a new agent session (세션); resolves true when the box
+   * can close. Absent where there are no sessions.
+   */
+  onSession?: (text: string) => Promise<boolean> | boolean;
   /** Closes the box; `submitted` once its text was sent. */
   onClose: (submitted?: boolean) => void;
   /** Whether closing waits for the reader to confirm dropping the typed text. */
@@ -349,6 +355,16 @@ export function SelectionComposer({
     setSaving(true);
     try {
       if (await onComment(comment, { excluded, images: attachments.ids })) onClose(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const session = async () => {
+    if (saving || !onSession) return;
+    setSaving(true);
+    try {
+      if (await onSession(text.trim())) onClose(true);
     } finally {
       setSaving(false);
     }
@@ -549,6 +565,16 @@ export function SelectionComposer({
             align="left"
             filled
             onPress={() => void save()}
+          />
+        ) : null}
+        {onSession && !draft.editLabel ? (
+          <IconButton
+            icon="MessageSquarePlus"
+            label="새 세션: 이 구절과 입력한 내용을 새 에이전트에게 보낸다. 구절에 세션 항목이 남고, 누르면 그 세션으로 이동한다"
+            theme={theme}
+            align="left"
+            filled
+            onPress={() => void session()}
           />
         ) : null}
         {draft.tempId ? (

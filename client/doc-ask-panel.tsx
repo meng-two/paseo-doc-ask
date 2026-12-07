@@ -20,6 +20,7 @@ import {
   explainRpc,
   explainToEnd,
   explainWaitRpc,
+  type ExplainerModelConfig,
   promptSettings,
 } from "../shared/explain";
 import {
@@ -67,6 +68,8 @@ import { textareaKeys } from "./textarea-keys";
 import { directoryOf } from "../shared/links";
 import { RichMarkdown, useLocalImages } from "./rich-markdown";
 import { followAnswer, newRequestId, openNotesPanel } from "./host";
+import { SessionModelModal } from "./model-popover";
+import { pickedModel, sessionPrompt, showAgentTab, startSession } from "./session";
 import {
   type Message,
   type NoteSelection,
@@ -432,6 +435,52 @@ function DocAskViewer(props: PluginFilePanelProps) {
     [file, loadComments, saveAnnotated, toast],
   );
 
+  /**
+   * Hands a selection and what the reader typed to a new agent in this workspace, run with
+   * `model`, and marks the passage with a 세션 item that opens it. Resolves true once the agent
+   * started; failures show as toasts.
+   */
+  const addSession = useCallback(
+    async (anchor: Anchor, text: string, model: ExplainerModelConfig): Promise<boolean> => {
+      let agentId: string;
+      try {
+        agentId = await startSession(workspaceId, pickedModel(model), sessionPrompt(`문서 \`${file.path}\``, anchor.text, text));
+      } catch (cause) {
+        toast.error(`세션을 시작하지 못했습니다: ${messageOf(cause)}`);
+        return false;
+      }
+      try {
+        const [latest, latestComments] = await Promise.all([file.readText(), loadComments()]);
+        const at =
+          anchor.view === "source"
+            ? locateSelection(latest, anchor.range, anchor.text)
+            : anchor.view === "preview"
+              ? locateRendered(latest, anchor.text, anchor.hint)
+              : null;
+        const failure = at
+          ? await saveAnnotated(latest, latestComments, annotate(latest, latestComments, at, "세션", anchor.text, text, { agent: agentId }))
+          : "선택한 부분을 원문에서 찾지 못했습니다.";
+        if (failure) toast.error(`세션은 시작했으나 항목을 남기지 못했습니다. ${failure}`);
+        else toast.show("새 세션을 시작했습니다.", { variant: "success" });
+      } catch (cause) {
+        toast.error(`세션은 시작했으나 항목을 남기지 못했습니다: ${messageOf(cause)}`);
+      }
+      return true;
+    },
+    [file, loadComments, saveAnnotated, toast, workspaceId],
+  );
+
+  /** Opens the agent of 세션 item `number`; false when it is not one. */
+  const openSessionOf = useCallback(
+    (number: number): boolean => {
+      const agentId = notesRef.current.find((n) => n.number === number)?.meta.agent;
+      if (!agentId) return false;
+      showAgentTab(workspaceId, agentId);
+      return true;
+    },
+    [workspaceId],
+  );
+
   // The notes as currently shown, for requests that need a footnote's latest content.
   const notesRef = useRef<Footnote[]>([]);
   notesRef.current = prepared?.notes ?? [];
@@ -763,6 +812,9 @@ function DocAskViewer(props: PluginFilePanelProps) {
           onAction={onAction}
           onComment={addComment}
           onEditComment={editComment}
+          workspaceId={workspaceId}
+          onSession={addSession}
+          openSessionOf={openSessionOf}
           commentDraft={commentDraft}
           editRef={editRef}
           search={search}
@@ -862,6 +914,12 @@ interface PreviewProps {
   onAction: (anchor: Anchor, mode: AskMode, text?: string, images?: string[]) => Promise<void> | void;
   onComment: (anchor: Anchor, comment: string, excluded: boolean, images: string[]) => Promise<boolean>;
   onEditComment: (label: string, comment: string, excluded: boolean, images: string[]) => Promise<boolean>;
+  /** The workspace a new session starts in. */
+  workspaceId: string;
+  /** Starts a session on a selection with the picked model; resolves true once started. */
+  onSession: (anchor: Anchor, text: string, model: ExplainerModelConfig) => Promise<boolean>;
+  /** Opens the agent of 세션 item `number`; false when it is not one. */
+  openSessionOf: (number: number) => boolean;
   /** What editing footnote `number` starts from; null when it is not an instruction. */
   commentDraft: (number: number) => CommentDraft | null;
   /** Receives the preview's function that opens an instruction for editing. */
@@ -889,6 +947,9 @@ function PreviewView({
   onAction,
   onComment,
   onEditComment,
+  workspaceId,
+  onSession,
+  openSessionOf,
   commentDraft,
   editRef,
   search,
@@ -904,6 +965,11 @@ function PreviewView({
   onHoverRef.current = onHover;
   const onOpenRef = useRef(onOpenNote);
   onOpenRef.current = onOpenNote;
+  const openSessionRef = useRef(openSessionOf);
+  openSessionRef.current = openSessionOf;
+  // A document tab has no model to copy: a new session asks for one, keeping the box's selection
+  // and text to start from, or to reopen the box with when the reader cancels.
+  const [sessionDraft, setSessionDraft] = useState<{ draft: SelectionDraft; anchor: Anchor; text: string } | null>(null);
   // Clicking an instruction opens it for editing where it is, as on an agent answer.
   const editNumber = useRef<(number: number, point?: { x: number; y: number }) => boolean>(() => false);
   editNumber.current = (number, point) => {
@@ -920,6 +986,7 @@ function PreviewView({
       overlay.current,
       (hover) => onHoverRef.current(hover),
       (number, point) => {
+        if (openSessionRef.current(number)) return;
         if (!editNumber.current(number, point)) onOpenRef.current(number);
       },
     );
@@ -997,8 +1064,30 @@ function PreviewView({
                 const picked = anchor();
                 if (picked) return onAction(picked, mode, typed, images);
               }}
+              onSession={(text) => {
+                const picked = anchor();
+                if (!picked) return false;
+                setSessionDraft({ draft, anchor: picked, text });
+                return true;
+              }}
             />
           ) : null}
+          <SessionModelModal
+            passage={sessionDraft?.anchor.text ?? null}
+            workspaceId={workspaceId}
+            theme={theme}
+            onCancel={() => {
+              if (!sessionDraft) return;
+              const { id: _, ...selection } = sessionDraft.draft;
+              setSessionDraft(null);
+              open({ ...selection, initial: sessionDraft.text });
+            }}
+            onStart={(model) => {
+              if (!sessionDraft) return;
+              setSessionDraft(null);
+              void onSession(sessionDraft.anchor, sessionDraft.text, model);
+            }}
+          />
         </View>
       </View>
     </ScrollView>

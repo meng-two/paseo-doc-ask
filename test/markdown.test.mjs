@@ -370,3 +370,15 @@ test("annotate persists session metadata and omits comment metadata when absent"
   assert.equal(prepareFootnotes(withSession.doc, updated).notes[0].meta.session, "ag-1");
   assert.equal(prepareFootnotes(withSession.doc, updated).notes[0].meta.bookmark, true);
 });
+
+test("a 세션 item keeps its agent and is titled as a 세션", () => {
+  const started = annotate("hello world\n", "", { from: 6, to: 11 }, "세션", "world", "이어서 조사", { agent: "ag-2" });
+  assert.equal(started.doc, "hello ==world==[^1]\n");
+  const parsed = prepareFootnotes(started.doc, started.comments);
+  assert.equal(parsed.notes[0].meta.agent, "ag-2");
+  assert.equal(parsed.notes[0].meta.comment, undefined);
+  assert.deepEqual(splitTitle(parsed.notes[0].content), { kind: "세션", subject: "world", body: "이어서 조사" });
+
+  const updated = setNoteMeta(started.comments, "1", { ...parsed.notes[0].meta, memo: "메모" });
+  assert.equal(prepareFootnotes(started.doc, updated).notes[0].meta.agent, "ag-2");
+});

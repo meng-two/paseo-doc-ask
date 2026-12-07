@@ -30,6 +30,7 @@ import {
 } from "../shared/markdown";
 import { DeleteNoteModal, MemoModal, QuestionModal, shortTitle, type Theme } from "./doc-ask-panel";
 import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
+import { agentModelOf, sessionPrompt, startSession } from "./session";
 import { type Message, type NotesActions, publishNotes, refreshNotes } from "./notes-store";
 
 /**
@@ -367,6 +368,42 @@ class ChatController {
       );
     } catch (cause) {
       return `저장 실패: ${cause instanceof Error ? cause.message : String(cause)}`;
+    }
+  }
+
+  /**
+   * Hands a selection and what the reader typed to a new agent in this agent's workspace, run
+   * with this agent's provider, model, effort, mode and options, and marks the passage with a
+   * 세션 item that opens it. `failure` is the error message, if any; `started` whether the agent was.
+   */
+  async addSession(selection: MessageSelection, text: string): Promise<{ started: boolean; failure: string | null }> {
+    const range = locateRendered(selection.source, selection.selected, selection.hint);
+    const fail = (failure: string) => ({ started: false, failure });
+    if (!range) return fail("선택한 부분을 메시지에서 찾지 못했습니다.");
+    const workspaceId = this.deps?.workspaceId;
+    if (!workspaceId) return fail("이 에이전트의 워크스페이스를 찾지 못했습니다.");
+    const model = agentModelOf(this.agentId);
+    if (!model) return fail("이 에이전트의 모델 설정을 읽지 못했습니다.");
+    const title = this.deps?.title;
+    let agentId: string;
+    try {
+      agentId = await startSession(workspaceId, model, sessionPrompt(`에이전트${title ? ` "${title}"` : ""}의 답변`, selection.selected, text));
+    } catch (cause) {
+      return fail(`세션을 시작하지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
+    try {
+      const failure = await this.update(
+        (latest) =>
+          annotateChat(latest, selection.source, selection.key, range, "세션", selection.selected, text, { agent: agentId })
+            .comments,
+        "",
+      );
+      return { started: true, failure: failure ? `세션은 시작했으나 항목을 남기지 못했습니다. ${failure}` : null };
+    } catch (cause) {
+      return {
+        started: true,
+        failure: `세션은 시작했으나 항목을 남기지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`,
+      };
     }
   }
 

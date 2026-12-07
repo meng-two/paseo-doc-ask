@@ -1,5 +1,5 @@
 import { usePaseo, useRpc, useSettings, useWorkspace } from "@getpaseo/plugin/client";
-import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -44,57 +44,34 @@ function defaultThinkingOf(model: CatalogModel | undefined): string | null {
   return model?.defaultThinkingOptionId ?? options.find((opt) => opt.isDefault)?.id ?? options[0]?.id ?? null;
 }
 
-/** Inline header popover for choosing the explainer provider, model, and effort from Paseo's catalog. */
-export function ModelPopover({
-  open,
+/**
+ * Paseo's provider catalog for `workspaceId` while `enabled`, and the provider, model and effort
+ * chosen from it. `value` is the choice; picking calls `onChange` with the next one.
+ */
+function ModelChooser({
+  enabled,
   workspaceId,
   theme,
-  rightOffset,
-  triggerRef,
-  onClose,
+  value,
+  onChange,
 }: {
-  open: boolean;
+  enabled: boolean;
   workspaceId: string;
   theme: Theme;
-  rightOffset: number;
-  triggerRef: RefObject<View | null>;
-  onClose: () => void;
+  value: ExplainerModelConfig;
+  onChange: (next: ExplainerModelConfig) => void;
 }) {
   const paseo = usePaseo();
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const settings = useSettings(modelSettings);
-  const resetAll = useRpc(resetAllRpc);
   const cwd = useWorkspace(workspaceId, (workspace) => workspace.directory);
-
-  const popoverRef = useRef<View>(null);
-  const [draftProvider, setDraftProvider] = useState("");
-  const [draftModel, setDraftModel] = useState("");
-  const [draftThinking, setDraftThinking] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const revision = useRef<string | null>(null);
-
   useEffect(() => {
-    if (!open) return;
-    return watchDismiss([popoverRef.current, triggerRef.current], onClose);
-  }, [open, onClose, triggerRef]);
-
-  const ready = settings.status === "ready";
-  useEffect(() => {
-    if (open && settings.status === "ready") {
-      setDraftProvider(settings.values.provider);
-      setDraftModel(settings.values.model);
-      setDraftThinking(settings.values.thinkingOptionId ?? null);
-      revision.current = settings.revision;
-      setSearch("");
-    }
-    // Seed once per opening; later background updates must not overwrite the user's draft choice.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, ready]);
+    if (enabled) setSearch("");
+  }, [enabled]);
+  const { provider: draftProvider, model: draftModel, thinkingOptionId: draftThinking } = value;
 
   const catalog = useQuery({
     queryKey: ["doc-ask", "provider-catalog", cwd ?? ""],
-    enabled: open,
+    enabled,
     staleTime: 30_000,
     queryFn: async (): Promise<CatalogProvider[]> => {
       let snapshot = await paseo.providers.snapshot(cwd ? { cwd } : undefined);
@@ -132,31 +109,295 @@ export function ModelPopover({
 
   const selectProvider = (entry: CatalogProvider) => {
     const nextModel = entry.models.find((model) => model.isDefault) ?? entry.models[0];
-    setDraftProvider(entry.provider);
-    setDraftModel(nextModel?.id ?? "");
-    setDraftThinking(defaultThinkingOf(nextModel));
+    onChange({ provider: entry.provider, model: nextModel?.id ?? "", thinkingOptionId: defaultThinkingOf(nextModel) });
     setSearch("");
   };
 
   const selectModel = (model: CatalogModel) => {
-    setDraftModel(model.id);
     const keepThinking = Boolean(draftThinking && model.thinkingOptions?.some((opt) => opt.id === draftThinking));
-    if (!keepThinking) setDraftThinking(defaultThinkingOf(model));
+    onChange({ ...value, model: model.id, thinkingOptionId: keepThinking ? draftThinking : defaultThinkingOf(model) });
   };
 
+  const styles = useMemo(
+    () => ({
+      section: { gap: 6 },
+      sectionTitle: { color: theme.colors.foreground, fontSize: 12, fontWeight: "600" as const },
+      muted: { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 },
+      danger: { color: theme.colors.statusDanger, fontSize: 12 },
+      chips: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 6 },
+      chip: {
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 6,
+        borderWidth: 1,
+      },
+      input: {
+        color: theme.colors.foreground,
+        backgroundColor: theme.colors.surface1,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 6,
+        paddingHorizontal: 9,
+        paddingVertical: 5,
+        fontSize: 12,
+      },
+      modelList: {
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 6,
+        backgroundColor: theme.colors.surface0,
+        overflow: "hidden" as const,
+      },
+      modelScroll: {
+        height: MODEL_LIST_HEIGHT,
+        flexGrow: 0,
+        flexShrink: 0,
+      },
+      modelRow: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 8,
+        paddingHorizontal: 9,
+        paddingVertical: 7,
+      },
+      modelDivider: {
+        borderTopWidth: 1,
+        borderTopColor: theme.colors.border,
+      },
+      modelLabel: { color: theme.colors.foreground, fontSize: 12, fontWeight: "500" as const },
+      modelMeta: { color: theme.colors.foregroundMuted, fontSize: 11 },
+    }),
+    [theme],
+  );
+
+  const missingFromCatalog = !catalog.isLoading && (!selectedEntry || !selectedModel);
+
+  return (
+    <>
+      {catalog.isLoading ? <Text style={styles.muted}>사용 가능한 모델 목록을 불러오는 중…</Text> : null}
+      {catalog.error ? (
+        <Text style={styles.danger}>
+          모델 목록을 불러오지 못했습니다:{" "}
+          {catalog.error instanceof Error ? catalog.error.message : String(catalog.error)}
+        </Text>
+      ) : null}
+
+      {missingFromCatalog && draftProvider ? (
+        <Text style={styles.muted}>
+          현재 저장된 설정: {draftProvider} / {draftModel}
+          {draftThinking ? ` (${draftThinking})` : ""}
+        </Text>
+      ) : null}
+
+      {providers.length > 0 ? (
+        <>
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>프로바이더</Text>
+            <View style={styles.chips}>
+              {providers.map((entry) => {
+                const selected = entry.provider === draftProvider;
+                return (
+                  <Pressable
+                    key={entry.provider}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => selectProvider(entry)}
+                    style={({ pressed, hovered }: PressState) => [
+                      styles.chip,
+                      {
+                        borderColor: selected ? theme.colors.accent : theme.colors.border,
+                        backgroundColor: selected
+                          ? theme.colors.accent
+                          : pressed
+                            ? theme.colors.surface0
+                            : hovered
+                              ? theme.colors.surface1
+                              : theme.colors.surface0,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: selected ? "600" : "400",
+                        color: selected ? theme.colors.accentForeground : theme.colors.foreground,
+                      }}
+                    >
+                      {entry.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {selectedEntry ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>모델</Text>
+              {models.length > 6 ? (
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="모델 검색"
+                  placeholderTextColor={theme.colors.foregroundMuted}
+                  accessibilityLabel="모델 검색"
+                  style={styles.input}
+                />
+              ) : null}
+              <View style={styles.modelList}>
+                <ScrollView style={styles.modelScroll} nestedScrollEnabled>
+                  {filteredModels.length === 0 ? (
+                    <Text style={[styles.muted, { padding: 10 }]}>일치하는 모델이 없습니다.</Text>
+                  ) : (
+                    filteredModels.map((model, index) => {
+                      const selected = model.id === draftModel;
+                      return (
+                        <Pressable
+                          key={model.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          onPress={() => selectModel(model)}
+                          style={({ pressed, hovered }: PressState) => [
+                            styles.modelRow,
+                            index > 0 && styles.modelDivider,
+                            {
+                              backgroundColor: selected
+                                ? theme.colors.surface2
+                                : pressed || hovered
+                                  ? theme.colors.surface1
+                                  : theme.colors.surface0,
+                            },
+                          ]}
+                        >
+                          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                            <Text style={styles.modelLabel} numberOfLines={1}>
+                              {model.label}
+                              {model.label !== model.id ? ` (${model.id})` : ""}
+                            </Text>
+                            {model.description ? (
+                              <Text style={styles.modelMeta} numberOfLines={1}>
+                                {model.description}
+                              </Text>
+                            ) : null}
+                          </View>
+                          {selected ? <Icon name="Check" size={14} color={theme.colors.accent} /> : null}
+                        </Pressable>
+                      );
+                    })
+                  )}
+                </ScrollView>
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Effort</Text>
+            {thinkingOptions.length > 0 ? (
+              <>
+                <View style={styles.chips}>
+                  {thinkingOptions.map((option) => {
+                    const selected = option.id === draftThinking;
+                    return (
+                      <Pressable
+                        key={option.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => onChange({ ...value, thinkingOptionId: option.id })}
+                        style={({ pressed, hovered }: PressState) => [
+                          styles.chip,
+                          {
+                            borderColor: selected ? theme.colors.accent : theme.colors.border,
+                            backgroundColor: selected
+                              ? theme.colors.accent
+                              : pressed
+                                ? theme.colors.surface0
+                                : hovered
+                                  ? theme.colors.surface1
+                                  : theme.colors.surface0,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: selected ? "600" : "400",
+                            color: selected ? theme.colors.accentForeground : theme.colors.foreground,
+                          }}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {selectedThinkingOption?.description ? (
+                  <Text style={styles.muted}>{selectedThinkingOption.description}</Text>
+                ) : null}
+              </>
+            ) : (
+              <Text style={styles.muted}>이 모델은 Effort 설정을 지원하지 않습니다.</Text>
+            )}
+          </View>
+        </>
+      ) : !catalog.isLoading && !catalog.error ? (
+        <Text style={styles.muted}>사용 가능한 프로바이더가 없습니다.</Text>
+      ) : null}
+    </>
+  );
+}
+
+/** Inline header popover for choosing the explainer provider, model, and effort from Paseo's catalog. */
+export function ModelPopover({
+  open,
+  workspaceId,
+  theme,
+  rightOffset,
+  triggerRef,
+  onClose,
+}: {
+  open: boolean;
+  workspaceId: string;
+  theme: Theme;
+  rightOffset: number;
+  triggerRef: RefObject<View | null>;
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const settings = useSettings(modelSettings);
+  const resetAll = useRpc(resetAllRpc);
+
+  const popoverRef = useRef<View>(null);
+  const [draft, setDraft] = useState<ExplainerModelConfig>({ provider: "", model: "", thinkingOptionId: null });
+  const revision = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    return watchDismiss([popoverRef.current, triggerRef.current], onClose);
+  }, [open, onClose, triggerRef]);
+
+  const ready = settings.status === "ready";
+  useEffect(() => {
+    if (open && settings.status === "ready") {
+      setDraft({
+        provider: settings.values.provider,
+        model: settings.values.model,
+        thinkingOptionId: settings.values.thinkingOptionId ?? null,
+      });
+      revision.current = settings.revision;
+    }
+    // Seed once per opening; later background updates must not overwrite the user's draft choice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, ready]);
+
   const savedBefore = ready ? settings.values : defaultModelConfig();
-  const nextConfig: ExplainerModelConfig = {
-    provider: draftProvider,
-    model: draftModel,
-    thinkingOptionId: draftThinking,
-  };
-  const changed = !sameModelConfig(savedBefore, nextConfig);
+  const changed = !sameModelConfig(savedBefore, draft);
   const canSave =
-    ready && Boolean(revision.current) && !settings.saving && draftProvider.trim() !== "" && draftModel.trim() !== "";
+    ready && Boolean(revision.current) && !settings.saving && draft.provider.trim() !== "" && draft.model.trim() !== "";
 
   const save = async () => {
     if (!canSave || !revision.current) return;
-    const ok = await settings.save(nextConfig, revision.current);
+    const ok = await settings.save(draft, revision.current);
     if (!ok) return;
     if (changed) {
       try {
@@ -212,52 +453,8 @@ export function ModelPopover({
       },
       headerTitle: { color: theme.colors.foreground, fontSize: 12, fontWeight: "600" as const },
       body: { padding: 10, gap: 10 },
-      section: { gap: 6 },
-      sectionTitle: { color: theme.colors.foreground, fontSize: 12, fontWeight: "600" as const },
       muted: { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 },
       danger: { color: theme.colors.statusDanger, fontSize: 12 },
-      chips: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 6 },
-      chip: {
-        paddingHorizontal: 9,
-        paddingVertical: 4,
-        borderRadius: 6,
-        borderWidth: 1,
-      },
-      input: {
-        color: theme.colors.foreground,
-        backgroundColor: theme.colors.surface1,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        borderRadius: 6,
-        paddingHorizontal: 9,
-        paddingVertical: 5,
-        fontSize: 12,
-      },
-      modelList: {
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        borderRadius: 6,
-        backgroundColor: theme.colors.surface0,
-        overflow: "hidden" as const,
-      },
-      modelScroll: {
-        height: MODEL_LIST_HEIGHT,
-        flexGrow: 0,
-        flexShrink: 0,
-      },
-      modelRow: {
-        flexDirection: "row" as const,
-        alignItems: "center" as const,
-        gap: 8,
-        paddingHorizontal: 9,
-        paddingVertical: 7,
-      },
-      modelDivider: {
-        borderTopWidth: 1,
-        borderTopColor: theme.colors.border,
-      },
-      modelLabel: { color: theme.colors.foreground, fontSize: 12, fontWeight: "500" as const },
-      modelMeta: { color: theme.colors.foregroundMuted, fontSize: 11 },
       footer: {
         flexDirection: "row" as const,
         justifyContent: "flex-end" as const,
@@ -283,8 +480,6 @@ export function ModelPopover({
 
   if (!open) return null;
 
-  const missingFromCatalog = !catalog.isLoading && (!selectedEntry || !selectedModel);
-
   return (
     <>
       <Pressable accessibilityLabel="모델 설정 닫기" onPress={onClose} style={styles.backdrop} />
@@ -299,174 +494,7 @@ export function ModelPopover({
             </Text>
           ) : null}
 
-          {catalog.isLoading ? <Text style={styles.muted}>사용 가능한 모델 목록을 불러오는 중…</Text> : null}
-          {catalog.error ? (
-            <Text style={styles.danger}>
-              모델 목록을 불러오지 못했습니다:{" "}
-              {catalog.error instanceof Error ? catalog.error.message : String(catalog.error)}
-            </Text>
-          ) : null}
-
-          {missingFromCatalog && draftProvider ? (
-            <Text style={styles.muted}>
-              현재 저장된 설정: {draftProvider} / {draftModel}
-              {draftThinking ? ` (${draftThinking})` : ""}
-            </Text>
-          ) : null}
-
-          {providers.length > 0 ? (
-            <>
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>프로바이더</Text>
-                <View style={styles.chips}>
-                  {providers.map((entry) => {
-                    const selected = entry.provider === draftProvider;
-                    return (
-                      <Pressable
-                        key={entry.provider}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                        onPress={() => selectProvider(entry)}
-                        style={({ pressed, hovered }: PressState) => [
-                          styles.chip,
-                          {
-                            borderColor: selected ? theme.colors.accent : theme.colors.border,
-                            backgroundColor: selected
-                              ? theme.colors.accent
-                              : pressed
-                                ? theme.colors.surface0
-                                : hovered
-                                  ? theme.colors.surface1
-                                  : theme.colors.surface0,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: selected ? "600" : "400",
-                            color: selected ? theme.colors.accentForeground : theme.colors.foreground,
-                          }}
-                        >
-                          {entry.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {selectedEntry ? (
-                <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>모델</Text>
-                  {models.length > 6 ? (
-                    <TextInput
-                      value={search}
-                      onChangeText={setSearch}
-                      placeholder="모델 검색"
-                      placeholderTextColor={theme.colors.foregroundMuted}
-                      accessibilityLabel="모델 검색"
-                      style={styles.input}
-                    />
-                  ) : null}
-                  <View style={styles.modelList}>
-                    <ScrollView style={styles.modelScroll} nestedScrollEnabled>
-                      {filteredModels.length === 0 ? (
-                        <Text style={[styles.muted, { padding: 10 }]}>일치하는 모델이 없습니다.</Text>
-                      ) : (
-                        filteredModels.map((model, index) => {
-                          const selected = model.id === draftModel;
-                          return (
-                            <Pressable
-                              key={model.id}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected }}
-                              onPress={() => selectModel(model)}
-                              style={({ pressed, hovered }: PressState) => [
-                                styles.modelRow,
-                                index > 0 && styles.modelDivider,
-                                {
-                                  backgroundColor: selected
-                                    ? theme.colors.surface2
-                                    : pressed || hovered
-                                      ? theme.colors.surface1
-                                      : theme.colors.surface0,
-                                },
-                              ]}
-                            >
-                              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                                <Text style={styles.modelLabel} numberOfLines={1}>
-                                  {model.label}
-                                  {model.label !== model.id ? ` (${model.id})` : ""}
-                                </Text>
-                                {model.description ? (
-                                  <Text style={styles.modelMeta} numberOfLines={1}>
-                                    {model.description}
-                                  </Text>
-                                ) : null}
-                              </View>
-                              {selected ? <Icon name="Check" size={14} color={theme.colors.accent} /> : null}
-                            </Pressable>
-                          );
-                        })
-                      )}
-                    </ScrollView>
-                  </View>
-                </View>
-              ) : null}
-
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Effort</Text>
-                {thinkingOptions.length > 0 ? (
-                  <>
-                    <View style={styles.chips}>
-                      {thinkingOptions.map((option) => {
-                        const selected = option.id === draftThinking;
-                        return (
-                          <Pressable
-                            key={option.id}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected }}
-                            onPress={() => setDraftThinking(option.id)}
-                            style={({ pressed, hovered }: PressState) => [
-                              styles.chip,
-                              {
-                                borderColor: selected ? theme.colors.accent : theme.colors.border,
-                                backgroundColor: selected
-                                  ? theme.colors.accent
-                                  : pressed
-                                    ? theme.colors.surface0
-                                    : hovered
-                                      ? theme.colors.surface1
-                                      : theme.colors.surface0,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={{
-                                fontSize: 12,
-                                fontWeight: selected ? "600" : "400",
-                                color: selected ? theme.colors.accentForeground : theme.colors.foreground,
-                              }}
-                            >
-                              {option.label}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                    {selectedThinkingOption?.description ? (
-                      <Text style={styles.muted}>{selectedThinkingOption.description}</Text>
-                    ) : null}
-                  </>
-                ) : (
-                  <Text style={styles.muted}>이 모델은 Effort 설정을 지원하지 않습니다.</Text>
-                )}
-              </View>
-            </>
-          ) : !catalog.isLoading && !catalog.error ? (
-            <Text style={styles.muted}>사용 가능한 프로바이더가 없습니다.</Text>
-          ) : null}
+          <ModelChooser enabled={open} workspaceId={workspaceId} theme={theme} value={draft} onChange={setDraft} />
 
           {changed ? (
             <Text style={styles.muted}>저장하면 기존 유휴 해설 세션을 정리하고 다음 질문부터 새 모델·Effort로 시작합니다.</Text>
@@ -483,5 +511,78 @@ export function ModelPopover({
         </View>
       </View>
     </>
+  );
+}
+
+/** The last model a new session was started with from a document, offered first next time. */
+let lastSessionModel: ExplainerModelConfig | null = null;
+
+/**
+ * Asks which provider, model and effort a new session starts with, where no agent tab has one to
+ * copy. It opens on the last choice, or the explainer's model.
+ */
+export function SessionModelModal({
+  passage,
+  workspaceId,
+  theme,
+  onCancel,
+  onStart,
+}: {
+  /** The selected passage; null while closed. */
+  passage: string | null;
+  workspaceId: string;
+  theme: Theme;
+  onCancel: () => void;
+  onStart: (model: ExplainerModelConfig) => void;
+}) {
+  const settings = useSettings(modelSettings);
+  const open = passage !== null;
+  const [choice, setChoice] = useState<ExplainerModelConfig>(defaultModelConfig());
+  const ready = settings.status === "ready";
+  useEffect(() => {
+    if (!open) return;
+    setChoice(lastSessionModel ?? (ready ? settings.values : defaultModelConfig()));
+    // Seed once per opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, ready]);
+  const canStart = choice.provider.trim() !== "" && choice.model.trim() !== "";
+  const styles = useMemo(
+    () => ({
+      muted: { color: theme.colors.foregroundMuted },
+      buttons: { flexDirection: "row" as const, justifyContent: "flex-end" as const, alignItems: "center" as const, gap: 16 },
+      secondary: { color: theme.colors.foregroundMuted },
+      primary: {
+        paddingHorizontal: 14,
+        paddingVertical: 6,
+        borderRadius: 6,
+        backgroundColor: theme.colors.accent,
+        opacity: canStart ? 1 : 0.5,
+      },
+      primaryLabel: { color: theme.colors.accentForeground },
+    }),
+    [theme, canStart],
+  );
+  const start = () => {
+    if (!canStart) return;
+    lastSessionModel = choice;
+    onStart(choice);
+  };
+  return (
+    <Modal title="새 세션 모델" open={open} onOpenChange={(next) => !next && onCancel()}>
+      <Modal.Content>
+        <Text style={styles.muted} numberOfLines={3}>
+          선택: {passage}
+        </Text>
+        <ModelChooser enabled={open} workspaceId={workspaceId} theme={theme} value={choice} onChange={setChoice} />
+        <View style={styles.buttons}>
+          <Pressable accessibilityRole="button" onPress={onCancel}>
+            <Text style={styles.secondary}>취소</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={!canStart} onPress={start} style={styles.primary}>
+            <Text style={styles.primaryLabel}>새 세션 시작</Text>
+          </Pressable>
+        </View>
+      </Modal.Content>
+    </Modal>
   );
 }

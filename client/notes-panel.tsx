@@ -7,6 +7,7 @@ import { IconButton, type PressState } from "./controls";
 import { type FootnoteInstructions, NoteDetail, PromptModal } from "./doc-ask-panel";
 import { openBookmarksPanel } from "./host";
 import { ModelPopover } from "./model-popover";
+import { showAgentTab } from "./session";
 import { NoteTitle } from "./note-title";
 import { type NotesSnapshot, useNotes } from "./notes-store";
 import { SessionsPopover, useWorkspaceSessions } from "./sessions-popover";
@@ -229,11 +230,15 @@ ${notes?.message?.note ?? ""}`);
     const instruction = note.meta.comment === true;
     const sent = instruction && note.meta.sent === true;
     const active = note.label === message?.note;
+    // A 세션 item opens its agent; its own button opens it here instead.
+    const sessionAgent = note.meta.agent;
     return (
       <Pressable
         key={note.label}
         accessibilityRole="button"
-        accessibilityLabel={instruction ? (sent ? "보낸 지시로 이동" : "지시로 이동") : `각주 ${note.number}로 이동`}
+        accessibilityLabel={
+          sessionAgent ? "세션으로 이동" : instruction ? (sent ? "보낸 지시로 이동" : "지시로 이동") : `각주 ${note.number}로 이동`
+        }
         style={({ pressed, hovered }: PressState) => [
           styles.row,
           {
@@ -243,6 +248,7 @@ ${notes?.message?.note ?? ""}`);
         ]}
         // Clicking the open item again closes it.
         onPress={() => {
+          if (sessionAgent) return showAgentTab(workspaceId, sessionAgent);
           if (active) return actions.closeMessage();
           actions.openNote(note.label);
           setFocusRequest((n) => n + 1);
@@ -309,6 +315,18 @@ ${notes?.message?.note ?? ""}`);
             align="right"
             color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
             onPress={() => actions.toggleExcluded?.(note.label)}
+          />
+        ) : null}
+        {sessionAgent ? (
+          <IconButton
+            icon="PanelRightOpen"
+            label="이 패널에서 열기: 메모, 북마크, 삭제"
+            theme={theme}
+            align="right"
+            onPress={() => {
+              if (active) return actions.closeMessage();
+              actions.openNote(note.label);
+            }}
           />
         ) : null}
         {note.meta.bookmark ? <Icon name="Star" size={13} color={theme.colors.statusWarning} /> : null}

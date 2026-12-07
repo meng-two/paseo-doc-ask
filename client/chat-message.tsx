@@ -11,6 +11,7 @@ import { FootnoteTooltip, QuestionModal } from "./doc-ask-panel";
 import { focusComposer } from "./host";
 import { useSystemLinkClicks, useResolvedMarkdown } from "./links";
 import { SelectionComposer, useSelectionDraft } from "./selection-composer";
+import { showAgentTab } from "./session";
 import {
   chatViewport,
   decoratePreview,
@@ -76,10 +77,12 @@ export function ChatMessage({
   );
   const hoveredNote = hover ? notes.find((note) => note.number === hover.number) : undefined;
 
-  // Clicking an instruction opens it for editing; other footnotes open in the side panel.
+  // Clicking an instruction opens it for editing, a 세션 item its agent; other footnotes open in
+  // the side panel.
   const openNumber = useCallback(
     (number: number, point?: { x: number; y: number }) => {
       const note = controller.notes().find((n) => n.number === number);
+      if (note?.meta.agent && workspaceId) return showAgentTab(workspaceId, note.meta.agent);
       const selection = note?.meta.comment ? decorations.current?.selectionOf(number, point) : null;
       if (!note || !selection) return controller.openNoteByNumber(number);
       open({
@@ -90,7 +93,7 @@ export function ChatMessage({
         images: note.meta.images,
       });
     },
-    [controller, open],
+    [controller, open, workspaceId],
   );
   /** From a tooltip's body: the box on the passage, an instruction's for editing; else the side panel. */
   const openPassage = (number: number) => {
@@ -186,6 +189,14 @@ export function ChatMessage({
               if (!selection) return;
               if (mode === "question" && !typed) setQuestion(selection);
               else return controller.askMessage(selection, mode, typed, images);
+            }}
+            onSession={async (typed) => {
+              const selection = picked();
+              if (!selection) return false;
+              const { started, failure } = await controller.addSession(selection, typed);
+              if (failure) toast.error(failure);
+              else toast.show("새 세션을 시작했습니다.", { variant: "success" });
+              return started;
             }}
           />
         ) : null}

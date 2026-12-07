@@ -337,7 +337,7 @@ export function annotate(
   label: string,
   subject: string,
   answer: string,
-  options: { comment?: boolean; excluded?: boolean; images?: string[]; session?: string } = {},
+  options: { comment?: boolean; excluded?: boolean; images?: string[]; session?: string; agent?: string } = {},
 ): { doc: string; comments: string; id: string } {
   const overlaps = findAnnotations(doc).some((note) => note.span.from < at.to && note.span.to > at.from);
   const id = nextFootnoteLabel(`${doc}\n${comments}`);
@@ -354,12 +354,13 @@ export function annotate(
       : doc.slice(0, offset) + ref + doc.slice(offset);
   const plain = buildFootnote(id, label, subject, answer);
   const definition =
-    options.comment || options.session
+    options.comment || options.session || options.agent
       ? (setNoteMeta(plain, id, {
           ...(options.comment ? { comment: true } : {}),
           ...(options.comment && options.excluded ? { excluded: true } : {}),
           ...(options.comment && options.images?.length ? { images: options.images } : {}),
           ...(options.session ? { session: options.session } : {}),
+          ...(options.agent ? { agent: options.agent } : {}),
         }) ?? plain)
       : plain;
   const existing = comments.replace(/\s+$/, "");
@@ -665,6 +666,8 @@ export interface NoteMeta {
   images?: string[];
   /** The explainer agent ID that last answered this footnote. */
   session?: string;
+  /** For a 세션 item: the Paseo agent started on the passage, which clicking it opens. */
+  agent?: string;
   /**
    * For an instruction on a passage of another footnote rather than of the answer: that
    * footnote's label and title, and the passage. `anchor` is then that footnote's anchor.
@@ -729,6 +732,7 @@ function splitMeta(firstLine: string): { rest: string; meta: NoteMeta } {
       if (images.length) meta.images = images;
     }
     if (typeof parsed.session === "string" && parsed.session !== "") meta.session = parsed.session;
+    if (typeof parsed.agent === "string" && parsed.agent !== "") meta.agent = parsed.agent;
     const footnote = parsed.footnote as Record<string, unknown> | undefined;
     if (
       footnote &&
@@ -758,6 +762,7 @@ function encodeMeta(meta: NoteMeta): string {
   if (meta.queue !== undefined) clean.queue = meta.queue;
   if (meta.images?.length) clean.images = meta.images;
   if (meta.session) clean.session = meta.session;
+  if (meta.agent) clean.agent = meta.agent;
   if (meta.footnote) clean.footnote = meta.footnote;
   if (
     !clean.bookmark &&
@@ -768,6 +773,7 @@ function encodeMeta(meta: NoteMeta): string {
     !clean.excluded &&
     !clean.images &&
     !clean.session &&
+    !clean.agent &&
     !clean.footnote
   ) {
     return "";
@@ -949,9 +955,9 @@ export function prepareFootnotes(
 }
 
 /** What a footnote unit is: an AI explanation or answer, or the reader's own comment. */
-export type NoteKind = "설명" | "질문" | "시각화" | "주석" | "지시";
+export type NoteKind = "설명" | "질문" | "시각화" | "주석" | "지시" | "세션";
 
-const TITLE_LINE = /^\*\*(설명|질문|시각화|주석|지시): ([\s\S]*)\*\*\s*$/;
+const TITLE_LINE = /^\*\*(설명|질문|시각화|주석|지시|세션): ([\s\S]*)\*\*\s*$/;
 
 /**
  * A footnote unit's bold `kind: subject` title line split from its body, so the kind can be

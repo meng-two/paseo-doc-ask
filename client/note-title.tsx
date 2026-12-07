@@ -12,6 +12,7 @@ const KIND_ICON: Record<NoteKind, string> = {
   시각화: "Shapes",
   주석: "PenLine",
   지시: "PenLine",
+  세션: "MessageSquarePlus",
 };
 
 /** What each kind's icon means, shown on hover. */
@@ -21,6 +22,7 @@ const KIND_LABEL: Record<NoteKind, string> = {
   시각화: "시각화: AI가 시각 자료로 설명한 답",
   주석: "지시: AI에게 전할 내 지시",
   지시: "지시: AI에게 전할 내 지시",
+  세션: "세션: 이 구절로 시작한 새 에이전트 세션. 누르면 그 세션으로 이동",
 };
 
 const TITLE_LINE_HEIGHT = 19;

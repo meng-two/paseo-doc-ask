@@ -11,6 +11,11 @@ export function setPluginClient(next: PluginClientContext | null): void {
   client = next;
 }
 
+/** The plugin's client context; null before it starts or after it stops. */
+export function pluginClient(): PluginClientContext | null {
+  return client;
+}
+
 /** The items of an agent's latest `limit` timeline entries, oldest first; empty without a connection. */
 export async function recentTimeline(agentId: string, limit: number): Promise<{ type: string; text?: string }[]> {
   if (!client) return [];
