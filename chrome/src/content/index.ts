@@ -247,6 +247,16 @@ document.addEventListener(
       pressOnPending = true;
       return;
     }
+    // A right click gets the passage back as the page's selection, so the context menu (copy,
+    // 문서 질문…) acts on it as without the extension.
+    if (event.button === 2 && pending) {
+      const passage = pending;
+      overlay.closeBox();
+      const current = getSelection();
+      current?.removeAllRanges();
+      current?.addRange(passage);
+      return;
+    }
     overlay.closeBox();
   },
   true,
