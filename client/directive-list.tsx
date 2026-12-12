@@ -66,7 +66,8 @@ export function DirectiveList({
         const gone = !note;
         const sent = note?.meta.sent === true;
         const excluded = note?.meta.excluded === true;
-        const number = readOnly ? undefined : numbers.get(entry.label);
+        // A sent message's rows keep the numbers it went out with.
+        const number = readOnly ? entry.number : numbers.get(entry.label);
         // A sent message's list is all sent; only a deletion since is worth telling there.
         const status = gone ? " · 삭제됨" : "";
         // A sent instruction is struck through instead of labelled.

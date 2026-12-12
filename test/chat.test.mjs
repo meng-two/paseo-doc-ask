@@ -222,8 +222,8 @@ test("sentDirectives lists what a sent attachment carried, by its labels or by i
 
   const byLabels = sentDirectives(notes, item.text, directiveLabelsOf(item.url));
   assert.deepEqual(byLabels, [
-    { label: "1", quote: "멱등성", comment: "예시로", turnsAgo: 2 },
-    { label: "2", quote: "캐시", comment: "표로", turnsAgo: 2 },
+    { label: "1", quote: "멱등성", comment: "예시로", turnsAgo: 2, number: 1 },
+    { label: "2", quote: "캐시", comment: "표로", turnsAgo: 2, number: 2 },
   ]);
   // Without labels, the instructions are found by their quoted words in the text.
   assert.deepEqual(sentDirectives(notes, item.text, null), byLabels);

@@ -108,6 +108,15 @@ export function directiveLabelsOf(url: string): string[] | null {
 export function sentDirectives(notes: Footnote[], text: string, labels: readonly string[] | null): DirectiveEntry[] {
   const own = notes.filter((note) => note.meta.comment && note.meta.anchor);
   if (labels) {
+    // Numbered, each instruction has its own heading, in label order.
+    const numbered = [...text.matchAll(/^### 지시 \d+ \(/gm)];
+    if (numbered.length === labels.length) {
+      return labels.flatMap((label, i) => {
+        const note = own.find((n) => n.label === label);
+        const lineEnd = text.indexOf("\n", numbered[i].index);
+        return note ? [directiveEntryOf(note, sentHeadingAt(text, lineEnd === -1 ? text.length : lineEnd))] : [];
+      });
+    }
     // Its instructions go in the text in label order, so each is looked for after the last.
     let cursor = 0;
     return labels.flatMap((label) => {
@@ -116,7 +125,7 @@ export function sentDirectives(notes: Footnote[], text: string, labels: readonly
       const passage = (note.meta.anchor as NoteAnchor).quote.trim().split("\n")[0];
       const at = text.indexOf(passage, cursor);
       if (at !== -1) cursor = at;
-      return [directiveEntryOf(note, at === -1 ? undefined : sentAgeAt(text, at))];
+      return [directiveEntryOf(note, at === -1 ? {} : sentHeadingAt(text, at))];
     });
   }
   return own
@@ -126,29 +135,34 @@ export function sentDirectives(notes: Footnote[], text: string, labels: readonly
     })
     .filter(({ at }) => at !== -1)
     .sort((a, b) => a.at - b.at)
-    .map(({ note, at }) => directiveEntryOf(note, sentAgeAt(text, at)));
+    .map(({ note, at }) => directiveEntryOf(note, sentHeadingAt(text, at)));
 }
 
-/** The age `answerAge` named in the last answer heading of a sent attachment's `text` before `at`. */
-function sentAgeAt(text: string, at: number): number | undefined {
-  let name: string | undefined;
+/**
+ * The instruction number and answer age named in the last heading of a sent attachment's `text`
+ * before `at`. No number for an attachment from before instructions were numbered.
+ */
+function sentHeadingAt(text: string, at: number): { number?: number; turnsAgo?: number } {
+  let last: RegExpMatchArray | undefined;
   // "### 지시 3 (직전 답변)", or before instructions were numbered "### 직전 답변".
-  const heading = /^### (?:지시 \d+ \()?(직전 답변|\d+턴 전 답변|이전 답변\(시점 확인 안 됨\))\)?$/gm;
+  const heading = /^### (?:지시 (\d+) \()?(직전 답변|\d+턴 전 답변|이전 답변\(시점 확인 안 됨\))\)?$/gm;
   for (const match of text.slice(0, at).matchAll(heading)) {
-    name = match[1];
+    last = match;
   }
-  if (name === "직전 답변") return 1;
+  const number = last?.[1] ? Number(last[1]) : undefined;
+  const name = last?.[2];
   const turns = name && /^(\d+)턴 전/.exec(name);
-  return turns ? Number(turns[1]) : undefined;
+  const turnsAgo = name === "직전 답변" ? 1 : turns ? Number(turns[1]) : undefined;
+  return { ...(number !== undefined ? { number } : {}), ...(turnsAgo !== undefined ? { turnsAgo } : {}) };
 }
 
-function directiveEntryOf(note: Footnote, turnsAgo: number | undefined): DirectiveEntry {
+function directiveEntryOf(note: Footnote, sent: { number?: number; turnsAgo?: number }): DirectiveEntry {
   const anchor = note.meta.anchor as NoteAnchor;
   return {
     label: note.label,
     quote: note.meta.footnote?.quote ?? anchor.quote,
     comment: commentOf(note),
-    ...(turnsAgo !== undefined ? { turnsAgo } : {}),
+    ...sent,
   };
 }
 
@@ -447,6 +461,8 @@ export interface DirectiveEntry {
   quote: string;
   comment: string;
   turnsAgo?: number;
+  /** For an instruction already sent, the number its message gave it. */
+  number?: number;
 }
 
 /**
