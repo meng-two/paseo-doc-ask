@@ -315,11 +315,12 @@ function DocAskViewer(props: PluginFilePanelProps) {
           current?.kind === "pending" && current.title === title ? { ...current, answer: draft } : current,
         );
       });
-      // The reader's instructions still to go ride with this question, as in an agent conversation.
-      // By their number, as the side panel shows them.
+      // A question from the selection box never carries instructions. A follow-up on a footnote
+      // carries that footnote's, while the follow-up switch is on. By their number.
       const numbers = directiveNumbers(notesRef.current);
+      const carries = anchor.view === "note" && followUpDirectivesEnabled();
       const outgoing = notesRef.current
-        .filter((n) => numbers.has(n.label))
+        .filter((n) => carries && numbers.has(n.label) && n.meta.footnote?.label === note)
         .sort((a, b) => (numbers.get(a.label) ?? 0) - (numbers.get(b.label) ?? 0));
       const readerNotes = outgoing.map((n) => ({
         number: numbers.get(n.label) ?? 0,
