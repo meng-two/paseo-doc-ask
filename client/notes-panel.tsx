@@ -24,6 +24,69 @@ import { directiveNumbers, type Footnote, plainLine, splitTitle } from "../share
 
 /** Height of the footnote list: about eight one-line rows. */
 const LIST_HEIGHT = 240;
+/** The list height the reader dragged to, kept across reloads (web). */
+const LIST_HEIGHT_KEY = "paseo-doc-ask:list-height";
+const MIN_LIST_HEIGHT = 60;
+
+type PointerListener = (event: { clientY: number }) => void;
+/** The browser globals the resizer uses; this project builds without the DOM types. */
+const web = globalThis as unknown as {
+  localStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
+  innerHeight: number;
+  addEventListener(type: string, listener: PointerListener): void;
+  removeEventListener(type: string, listener: PointerListener): void;
+  document: { body: { style: { cursor: string } } };
+};
+
+function savedListHeight(): number {
+  const stored = Number(web.localStorage?.getItem(LIST_HEIGHT_KEY));
+  return Number.isFinite(stored) && stored >= MIN_LIST_HEIGHT ? stored : LIST_HEIGHT;
+}
+
+/**
+ * A bar between the list and the detail: dragging it sets the list's height (web only). Releasing
+ * saves it.
+ */
+function ListResizer({ height, onChange, color }: { height: number; onChange: (height: number) => void; color: string }) {
+  const [hovered, setHovered] = useState(false);
+  const start = (event: { clientY: number; preventDefault: () => void }) => {
+    event.preventDefault();
+    const from = event.clientY;
+    const initial = height;
+    let latest = initial;
+    const move = (e: { clientY: number }) => {
+      const max = Math.max(MIN_LIST_HEIGHT, web.innerHeight - 160);
+      latest = Math.min(max, Math.max(MIN_LIST_HEIGHT, initial + e.clientY - from));
+      onChange(latest);
+    };
+    const up = () => {
+      web.removeEventListener("pointermove", move);
+      web.removeEventListener("pointerup", up);
+      web.document.body.style.cursor = "";
+      web.localStorage?.setItem(LIST_HEIGHT_KEY, String(Math.round(latest)));
+    };
+    web.document.body.style.cursor = "row-resize";
+    web.addEventListener("pointermove", move);
+    web.addEventListener("pointerup", up);
+  };
+  return (
+    <View
+      accessibilityLabel="목록 높이 조절"
+      {...({
+        onPointerDown: start,
+        onPointerEnter: () => setHovered(true),
+        onPointerLeave: () => setHovered(false),
+        onDoubleClick: () => {
+          onChange(LIST_HEIGHT);
+          web.localStorage?.removeItem(LIST_HEIGHT_KEY);
+        },
+      } as object)}
+      style={{ height: 6, marginTop: -3, marginBottom: -3, zIndex: 1, cursor: "row-resize", justifyContent: "center" } as object}
+    >
+      <View style={{ height: 2, backgroundColor: hovered ? color : "transparent" }} />
+    </View>
+  );
+}
 /** How long the context-clear button waits for its second press. */
 const RESET_ARM_MS = 3000;
 
@@ -48,6 +111,7 @@ ${notes?.message?.note ?? ""}`);
   const root = useWorkspace(workspaceId, (workspace) => workspace.directory);
   // A question being answered can be canceled, or its explainer session opened to watch it.
   const toast = useToast();
+  const [listHeight, setListHeight] = useState(savedListHeight);
   const cancel = useRpc(explainCancelRpc);
   const findSession = useRpc(explainSessionRpc);
   const pendingRequest = notes?.message?.kind === "pending" ? notes.message.requestId : undefined;
@@ -375,7 +439,7 @@ ${notes?.message?.note ?? ""}`);
       </View>
       <ScrollView
         ref={list.ref}
-        style={styles.list}
+        style={[styles.list, { height: listHeight }]}
         contentContainerStyle={styles.listContent}
         nestedScrollEnabled
         onScroll={list.onScroll}
@@ -401,6 +465,9 @@ ${notes?.message?.note ?? ""}`);
           </>
         ) : null}
       </ScrollView>
+      {layout.platform === "web" ? (
+        <ListResizer height={listHeight} onChange={setListHeight} color={theme.colors.accent} />
+      ) : null}
       {message ? (
         <ScrollView
           ref={detail.ref}
