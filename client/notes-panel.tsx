@@ -320,7 +320,6 @@ ${notes?.message?.note ?? ""}`);
     );
   };
 
-  // List rows by label, so the open footnote's status bar can scroll its row into view.
   const revealRow = (label: string) => {
     const element = rowViews.current.get(label) as unknown as
       | { scrollIntoView?: (options: object) => void; focus?: () => void }
