@@ -4,7 +4,8 @@ import { Platform, View, type ViewStyle } from "react-native";
 import { chatMarks, messageKey } from "../shared/chat";
 import { keptLength } from "../shared/markdown";
 import { type MessageSelection, useChatController } from "./chat-controller";
-import { FootnoteTooltip, QuestionModal, type Theme } from "./doc-ask-panel";
+import { copyElementId, FootnoteTooltip, QuestionModal, type Theme } from "./doc-ask-panel";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { SelectionComposer, useSelectionDraft } from "./selection-composer";
 import {
   agentIdOf,
@@ -77,9 +78,24 @@ function CardNotes({ card, agentId, theme }: { card: unknown; agentId: string; t
       }, 200);
     }
   }, []);
+  const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const decorations = useRef<PreviewDecorations | null>(null);
   useEffect(() => {
-    decorations.current = decoratePreview(card, card, onHover, (number) => controller.openNoteByNumber(number));
+    decorations.current = decoratePreview(
+      card,
+      card,
+      onHover,
+      (number) => controller.openNoteByNumber(number),
+      true,
+      (number) => {
+        const note = controller.notes().find((n) => n.number === number);
+        if (!note) return false;
+        copyElementId(note.label, toastRef.current);
+        return true;
+      },
+    );
     return () => {
       decorations.current?.dispose();
       decorations.current = null;

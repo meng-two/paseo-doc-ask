@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { IconButton, type PressState } from "./controls";
-import { type FootnoteInstructions, NoteDetail, PromptModal } from "./doc-ask-panel";
+import { copyElementId, type FootnoteInstructions, NoteDetail, PromptModal } from "./doc-ask-panel";
 import { openBookmarksPanel } from "./host";
 import { ModelPopover } from "./model-popover";
 import { showAgentTab } from "./session";
@@ -246,6 +246,13 @@ ${notes?.message?.note ?? ""}`);
               active || pressed ? theme.colors.surface2 : hovered ? theme.colors.surface1 : "transparent",
           },
         ]}
+        // Right-clicking copies the item's id.
+        {...({
+          onContextMenu: (event: { preventDefault: () => void }) => {
+            event.preventDefault();
+            copyElementId(note.label, toast);
+          },
+        } as object)}
         // Clicking the open item again closes it.
         onPress={() => {
           if (sessionAgent) return showAgentTab(workspaceId, sessionAgent);

@@ -10,7 +10,8 @@ import {
   useWorkspace,
 } from "@getpaseo/plugin/client";
 import { copyText, Loading, Markdown, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { type MutableRefObject, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type MutableRefObject, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { includeCommentsEnabled, onChatSettingsChange, setIncludeComments } from "./chat-toggle";
 import { type TextInput as NativeTextInput, Pressable, ScrollView, Text, View, type ViewStyle } from "react-native";
 import {
   type AskMode,
@@ -1776,6 +1777,10 @@ export function NoteDetail({
   // The box belongs to the footnote it was opened on.
   useEffect(() => discardSelection(), [message.note, discardSelection]);
   const [followUp, setFollowUp] = useState("");
+  // Unsent, not held back instructions on this footnote ride with the follow-up while the
+  // "지시 포함" switch is on, and are marked used.
+  const includeOn = useSyncExternalStore(onChatSettingsChange, includeCommentsEnabled);
+  const riding = (instructions?.notes ?? []).filter((n) => !n.meta.sent && !n.meta.excluded).length;
   const followUpField = useRef<NativeTextInput>(null);
   useEffect(() => {
     if (focusRequest) followUpField.current?.focus();
@@ -1833,6 +1838,14 @@ export function NoteDetail({
       .sort((a, b) => at(a.text) - at(b.text));
     return [...linked.marks, ...instructionMarks];
   }, [answer, linked.marks, ownInstructions]);
+  // Right-clicking an instruction's passage copies its id.
+  const menuRef = useRef<(number: number) => boolean>(() => false);
+  menuRef.current = (number) => {
+    const target = number >= INSTRUCTION_MARK_BASE ? ownInstructions[number - INSTRUCTION_MARK_BASE] : undefined;
+    if (!target) return false;
+    copyElementId(target.label, toast);
+    return true;
+  };
   const editInstructionRef = useRef<(index: number, point?: { x: number; y: number }) => void>(() => {});
   editInstructionRef.current = (index, point) => {
     const target = ownInstructions[index];
@@ -1857,6 +1870,7 @@ export function NoteDetail({
         else showUnit(number);
       },
       false,
+      (number) => menuRef.current(number),
     );
     return () => {
       decorations.current?.dispose();
@@ -2133,6 +2147,42 @@ export function NoteDetail({
           </>
         ) : null}
       </View>
+      {showsNote && riding > 0 ? (
+        <Pressable
+          onPress={() =>
+            void setIncludeComments(!includeOn).catch((cause: unknown) =>
+              console.error("[doc-ask] Could not save the comment switch", cause),
+            )
+          }
+          accessibilityRole="switch"
+          accessibilityState={{ checked: includeOn }}
+          accessibilityLabel="후속 질문에 지시 포함"
+          style={{
+            alignSelf: "flex-start",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            borderRadius: 999,
+            borderWidth: 1,
+            borderColor: includeOn ? theme.colors.accent : theme.colors.border,
+            backgroundColor: includeOn ? theme.colors.surface2 : "transparent",
+          }}
+        >
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: includeOn ? theme.colors.accent : theme.colors.foregroundMuted,
+            }}
+          />
+          <Text style={{ fontSize: 12, color: includeOn ? theme.colors.foreground : theme.colors.foregroundMuted }}>
+            {includeOn ? `지시 ${riding}개 함께 전송` : `지시 ${riding}개 제외`}
+          </Text>
+        </Pressable>
+      ) : null}
       {showsNote ? (
         <TextInput
           ref={followUpField}
@@ -2191,6 +2241,14 @@ function NativePreview({ file, theme, layout }: PluginFilePanelProps) {
 
 export function DocAskPanel(props: PluginFilePanelProps) {
   return props.layout.platform === "web" ? <DocAskViewer {...props} /> : <NativePreview {...props} />;
+}
+
+/** Copies the id (label) of a footnote, instruction or question, as a right-click does. */
+export function copyElementId(label: string, toast: { show: (text: string, options?: { variant?: "success" }) => void; error: (text: string) => void }): void {
+  copyText(label).then(
+    () => toast.show(`ID를 복사했습니다: ${label}`, { variant: "success" }),
+    () => toast.error("ID를 복사하지 못했습니다."),
+  );
 }
 
 /** The words of the reader's instruction, without its title and follow-ups. */

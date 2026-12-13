@@ -18,6 +18,7 @@ import {
 import { type AskMode, explainRpc, explainToEnd, explainWaitRpc } from "../shared/explain";
 import {
   appendToFootnote,
+  directiveNumbers,
   type Footnote,
   locateRendered,
   type NoteMeta,
@@ -29,6 +30,7 @@ import {
   toggledBookmark,
 } from "../shared/markdown";
 import { DeleteNoteModal, MemoModal, QuestionModal, shortTitle, type Theme } from "./doc-ask-panel";
+import { includeCommentsEnabled } from "./chat-toggle";
 import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
 import { agentModelOf, liveSessionOf, sendToSession, sessionPrompt, startSession } from "./session";
 import { type Message, type NotesActions, publishNotes, refreshNotes } from "./notes-store";
@@ -474,6 +476,26 @@ class ChatController {
     return (splitTitle(first)?.body ?? first).trim();
   }
 
+  /**
+   * The reader's instructions on passages of footnote `label` that would ride with a follow-up on
+   * it: unsent, not held back, and only while the "지시 포함" switch is on. By their number.
+   */
+  footnoteDirectives(label: string): { label: string; number: number; quote: string; comment: string; images?: string[] }[] {
+    if (!includeCommentsEnabled()) return [];
+    const notes = this.notes();
+    const numbers = directiveNumbers(notes);
+    return notes
+      .filter((n) => n.meta.footnote?.label === label && numbers.has(n.label))
+      .sort((a, b) => (numbers.get(a.label) ?? 0) - (numbers.get(b.label) ?? 0))
+      .map((n) => ({
+        label: n.label,
+        number: numbers.get(n.label) ?? 0,
+        quote: n.meta.footnote?.quote ?? "",
+        comment: this.commentText(n.label),
+        ...(n.meta.images?.length ? { images: n.meta.images } : {}),
+      }));
+  }
+
   /** A follow-up on a footnote shown in the side panel; the answer joins that footnote. */
   async askNote(
     labelOfNote: string,
@@ -487,6 +509,7 @@ class ChatController {
     const subject = mode === "question" && question ? question : selected;
     const footnote = this.notes().find((n) => n.label === labelOfNote);
     const context = footnote?.content;
+    const readerNotes = this.footnoteDirectives(labelOfNote);
     await this.run(`${label}: ${subject}`, labelOfNote, async (deps, requestId) => {
       const { answer, agentId } = await deps.explain({
         workspaceId: deps.workspaceId ?? "",
@@ -498,8 +521,11 @@ class ChatController {
         context,
         passage: footnote?.passage,
         requestId,
+        ...(readerNotes.length ? { readerNotes: readerNotes.map(({ label: _, ...note }) => note) } : {}),
         ...(images?.length ? { images } : {}),
       });
+      // The instructions went out with this question: mark them used.
+      if (readerNotes.length) await this.markCommentsSent(readerNotes.map((note) => note.label));
       const failure = await this.update((latest) => {
         const appended = appendToFootnote(latest, labelOfNote, label, subject, answer, whole ? undefined : selected);
         if (appended === null) return null;

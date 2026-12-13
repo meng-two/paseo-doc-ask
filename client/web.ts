@@ -216,6 +216,8 @@ export function decoratePreview(
   onHover: (hover: FootnoteHover | null) => void,
   onOpen: (number: number, point: { x: number; y: number }) => void,
   superscripts = true,
+  /** A right-click on a footnote; true when it was handled, so the page's menu stays shut. */
+  onMenu?: (number: number) => boolean,
 ): PreviewDecorations {
   const none: PreviewDecorations = { setMarks() {}, reveal: async () => false, selectionOf: () => null, dispose() {} };
   if (Platform.OS !== "web" || !container || !overlay) return none;
@@ -384,7 +386,12 @@ export function decoratePreview(
   };
   root.addEventListener("mousemove", move);
   root.addEventListener("mouseleave", leave);
+  const menu: DomListener = (event) => {
+    const hit = onMenu ? footnoteAt(event.clientX, event.clientY) : null;
+    if (hit && onMenu?.(hit.number)) event.preventDefault();
+  };
   root.addEventListener("click", click);
+  root.addEventListener("contextmenu", menu);
 
   return {
     setMarks(next) {
@@ -423,6 +430,7 @@ export function decoratePreview(
       root.removeEventListener("mousemove", move);
       root.removeEventListener("mouseleave", leave);
       root.removeEventListener("click", click);
+      root.removeEventListener("contextmenu", menu);
       unpaint();
       unflash();
       if (flashTimer) clearTimeout(flashTimer);
