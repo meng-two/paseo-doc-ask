@@ -53,6 +53,8 @@ export interface NotesActions {
   commentText?(label: string): string;
   /** Removes instruction `label` without asking; the caller has confirmed. Chat only. */
   removeComment?(label: string): Promise<boolean>;
+  /** Removes follow-up `index` (1 = first) of footnote `label`. Resolves true when removed. */
+  removeFollowUp?(label: string, index: number): Promise<boolean>;
   editMemo(label: string): void;
   /** Asks for confirmation, then removes the footnote with its highlight and references. */
   deleteNote(label: string): void;

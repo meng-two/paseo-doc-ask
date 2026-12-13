@@ -547,6 +547,7 @@ ${notes?.message?.note ?? ""}`);
             onToggleExcluded={actions.toggleExcluded}
             onEditMemo={actions.editMemo}
             onDelete={actions.deleteNote}
+            onRemoveFollowUp={actions.removeFollowUp}
             imageBases={imageBases}
             focusRequest={focusRequest}
             instructions={instructions}

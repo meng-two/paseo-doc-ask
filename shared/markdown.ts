@@ -460,6 +460,27 @@ export function replaceFootnoteBody(text: string, label: string, body: string): 
   return lines.join("\n");
 }
 
+/**
+ * Removes follow-up `index` (1 = the first follow-up; 0, the original note, cannot go) from the
+ * definition of footnote `label`, with the blank line before it. Null when `text` does not define
+ * the footnote or it has no such follow-up.
+ */
+export function removeFollowUp(text: string, label: string, index: number): string | null {
+  if (index < 1) return null;
+  const lines = text.split("\n");
+  const span = definitionSpan(lines, label);
+  if (!span) return null;
+  const starts: number[] = [];
+  for (let i = span.first + 2; i <= span.last; i++) {
+    if (lines[i - 1].trim() === "" && FOLLOW_UP_HEADING.test(lines[i].trim())) starts.push(i);
+  }
+  const start = starts[index - 1];
+  if (start === undefined) return null;
+  const end = index < starts.length ? starts[index] - 1 : span.last + 1;
+  lines.splice(start - 1, end - (start - 1));
+  return lines.join("\n");
+}
+
 /** A follow-up's heading line inside a footnote, as `appendToFootnote` writes it. */
 const FOLLOW_UP_HEADING = /^\*\*(설명|질문|시각화): .*\*\*$/;
 

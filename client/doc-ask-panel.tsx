@@ -40,6 +40,7 @@ import {
   type Mark,
   type NoteMeta,
   prepareFootnotes,
+  removeFollowUp,
   removeFootnote,
   replaceFootnoteBody,
   setNoteMeta,
@@ -814,6 +815,11 @@ function DocAskViewer(props: PluginFilePanelProps) {
       return target ? commentBody(target) : "";
     },
     removeComment: removeNoteComment,
+    removeFollowUp: async (label, index) => {
+      const failure = await updateNotes([label], (text, id) => removeFollowUp(text, id, index));
+      if (failure) toast.error(failure);
+      return failure === null;
+    },
     editMemo: setMemoLabel,
     deleteNote: setDeleteLabel,
     openNote: jumpTo,
@@ -835,6 +841,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
         actionsRef.current?.editComment?.(label, comment, options) ?? Promise.resolve("연결되지 않았습니다."),
       commentText: (label) => actionsRef.current?.commentText?.(label) ?? "",
       removeComment: (label) => actionsRef.current?.removeComment?.(label) ?? Promise.resolve(false),
+      removeFollowUp: (label, index) => actionsRef.current?.removeFollowUp?.(label, index) ?? Promise.resolve(false),
       editMemo: (label) => actionsRef.current?.editMemo(label),
       deleteNote: (label) => actionsRef.current?.deleteNote(label),
       openNote: (label) => actionsRef.current?.openNote(label),
@@ -1825,6 +1832,7 @@ export function NoteDetail({
   onOpenSession,
   wrapBody,
   onPressHeader,
+  onRemoveFollowUp,
 }: {
   /**
    * Wraps the scrolling middle (memo, answer) so the status bar above and the follow-up field
@@ -1850,6 +1858,8 @@ export function NoteDetail({
   onToggleExcluded?: (label: string) => void;
   onEditMemo: (label: string) => void;
   onDelete: (label: string) => void;
+  /** Removes follow-up `index` (1 = first) of footnote `label`. */
+  onRemoveFollowUp?: (label: string, index: number) => Promise<boolean>;
   /** Folders a relative image path in the footnote is tried against, in order. */
   imageBases: readonly string[];
   /** Changes whenever the follow-up field should take focus, such as on opening from the list. */
@@ -2178,6 +2188,25 @@ export function NoteDetail({
                   }}
                   style={[styles.unit, flashedUnit === i && styles.flashedUnit]}
                 >
+                  {i > 0 && onRemoveFollowUp && message.kind !== "pending" ? (
+                    // A follow-up can be taken out; the original note goes with the whole footnote.
+                    <View style={{ position: "absolute", top: 2, right: 2, zIndex: 1 }}>
+                      <IconButton
+                        icon="X"
+                        label="이 후속 질문 삭제"
+                        theme={theme}
+                        onPress={() => {
+                          const confirmed = (globalThis as { confirm?: (text: string) => boolean }).confirm?.(
+                            "이 후속 질문과 답을 삭제할까요?",
+                          );
+                          if (confirmed === false) return;
+                          void onRemoveFollowUp(note.label, i).then((removed) => {
+                            if (removed) toast.show("후속 질문을 삭제했습니다.", { variant: "success" });
+                          });
+                        }}
+                      />
+                    </View>
+                  ) : null}
                   <TitledUnit
                     unit={unit}
                     theme={theme}
@@ -2284,7 +2313,7 @@ export function NoteDetail({
   );
   const footer = (
     <>
-      {showsNote && instructions ? (
+      {showsNote && riding > 0 ? (
         <Pressable
           onPress={() => setFollowUpDirectives(!includeOn)}
           accessibilityRole="switch"

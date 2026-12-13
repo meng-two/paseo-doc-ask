@@ -22,6 +22,7 @@ import {
   type Footnote,
   locateRendered,
   type NoteMeta,
+  removeFollowUp,
   removeFootnote,
   replaceFootnoteBody,
   setNoteMeta,
@@ -113,6 +114,7 @@ class ChatController {
       editComment: (label, comment, { excluded, images }) => this.editComment(label, comment, excluded, images),
       commentText: (label) => this.commentText(label),
       removeComment: (label) => this.removeNote(label),
+      removeFollowUp: (label, index) => this.removeFollowUp(label, index),
       editMemo: (label) => this.set({ dialog: { kind: "memo", label } }),
       deleteNote: (label) => this.set({ dialog: { kind: "delete", label } }),
       openNote: (label) => this.openNote(label),
@@ -582,6 +584,12 @@ class ChatController {
     } finally {
       stopFollowing();
     }
+  }
+
+  async removeFollowUp(label: string, index: number): Promise<boolean> {
+    const failure = await this.update((latest) => removeFollowUp(latest, label, index), "이 후속 질문을 찾지 못했습니다.");
+    if (failure) this.deps?.toast.error(failure);
+    return failure === null;
   }
 
   async changeMeta(label: string, change: (meta: NoteMeta) => NoteMeta): Promise<boolean> {

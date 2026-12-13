@@ -382,3 +382,18 @@ test("a 세션 item keeps its agent and is titled as a 세션", () => {
   const updated = setNoteMeta(started.comments, "1", { ...parsed.notes[0].meta, memo: "메모" });
   assert.equal(prepareFootnotes(started.doc, updated).notes[0].meta.agent, "ag-2");
 });
+
+test("removeFollowUp takes one follow-up out of a footnote and keeps the rest", async () => {
+  const { removeFollowUp } = await import("../shared/markdown.ts");
+  const base = "[^1]: **설명: x**\n\n    first\n\n[^2]: **설명: y**\n\n    other\n";
+  const one = appendToFootnote(base, "1", "질문", "a?", "A");
+  const two = appendToFootnote(one, "1", "질문", "b?", "B");
+  assert.equal(removeFollowUp(two, "1", 2), one);
+  assert.equal(removeFollowUp(one, "1", 1), base);
+  const middle = removeFollowUp(two, "1", 1);
+  const { notes } = prepareFootnotes("a[^1] b[^2]", middle);
+  assert.equal(notes[0].content, "**설명: x**\n\nfirst\n\n**질문: b?**\n\nB");
+  assert.equal(notes[1].content, "**설명: y**\n\nother");
+  assert.equal(removeFollowUp(two, "1", 0), null);
+  assert.equal(removeFollowUp(two, "1", 3), null);
+});
