@@ -13,7 +13,7 @@ function notesDirectory(): string {
   return join(home, "plugin-data", "paseo-doc-ask", "agents");
 }
 
-function notesPath(agentId: string): string {
+export function notesPath(agentId: string): string {
   if (!/^[\w-]+$/.test(agentId)) throw new Error(`올바르지 않은 에이전트 ID입니다: ${agentId}`);
   return join(notesDirectory(), `${agentId}.comment.md`);
 }

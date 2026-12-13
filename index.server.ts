@@ -1,4 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { commentTools } from "./server/agent-tools";
 import { listWorkspaceBookmarks } from "./server/bookmarks";
 import { readChatNotes, writeChatNotes } from "./server/chat-notes";
 import { readComments, writeComments } from "./server/comments";
@@ -129,6 +130,8 @@ export default function contribute(server: PluginServerContext) {
     const stop = permissionPrompts.listen((prompts) => void push({ prompts }));
     signal.addEventListener("abort", stop, { once: true });
   });
+  // Agents read and handle the reader's footnotes through tools instead of editing the files.
+  server.addHook("agent.open.before", async ({ request }) => ({ ...request, tools: [...request.tools, ...commentTools] }));
   server.handle(permissionRespondRpc, ({ id, allow }) => ({ answered: permissionPrompts.respond(id, allow) }));
   return () => {
     stopModelWatch();
