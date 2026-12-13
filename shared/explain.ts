@@ -225,6 +225,9 @@ export const bookmarksRpc = defineRpc({
     items: z.array(
       z.object({
         documentPath: z.string(),
+        /** For a footnote on an agent conversation: the agent and its title. */
+        agentId: z.string().optional(),
+        agentTitle: z.string().nullable().optional(),
         label: z.string(),
         title: z.string(),
         memo: z.string().nullable(),

@@ -8,7 +8,7 @@ import type { chatNotesReadRpc, chatNotesWriteRpc } from "../shared/chat";
  * Agent footnotes live in a plugin-owned directory under the daemon home, never in Paseo's or
  * the provider's own session records, which their owners rewrite.
  */
-function notesDirectory(): string {
+export function notesDirectory(): string {
   const home = process.env.PASEO_HOME || join(homedir(), ".paseo");
   return join(home, "plugin-data", "paseo-doc-ask", "agents");
 }

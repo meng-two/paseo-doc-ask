@@ -6,7 +6,9 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { bookmarksRpc } from "../shared/explain";
 import { splitTitle } from "../shared/markdown";
 import { IconButton, type PressState } from "./controls";
+import { existingChatController } from "./chat-controller";
 import { requestJump } from "./jumps";
+import { showAgentTab } from "./session";
 import { useNotes } from "./notes-store";
 import { onClickCapture } from "./web";
 
@@ -122,6 +124,35 @@ export function BookmarksPanel({ theme, layout, workspaceId }: PluginWorkspacePa
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: 4 }}>
         {items.map((item) => {
           const titled = splitTitle(`**${item.title}**`);
+          const where = item.agentId ? `대화: ${item.agentTitle ?? item.agentId.slice(0, 8)}` : relative(item.documentPath);
+          if (item.agentId) {
+            const agentId = item.agentId;
+            return (
+              <Pressable
+                key={`${item.documentPath}#${item.label}`}
+                accessibilityRole="link"
+                onPress={() => openAgentNote(workspaceId, agentId, item.label)}
+                style={({ hovered }: PressState) => [styles.row, hovered ? { backgroundColor: theme.colors.surface1 } : null]}
+              >
+                <View style={styles.line}>
+                  <View style={styles.kind}>
+                    <Icon name={KIND_ICON[titled?.kind ?? ""] ?? "Bookmark"} size={14} color={theme.colors.foregroundMuted} />
+                  </View>
+                  <Text style={[styles.link, { color: theme.colors.accent }]} numberOfLines={2}>
+                    {titled?.subject || item.title || `각주 ${item.label}`}
+                  </Text>
+                </View>
+                <Text style={styles.meta} numberOfLines={1}>
+                  {where} · {formatTime(item.bookmarkedAt)}
+                </Text>
+                {item.memo ? (
+                  <Text style={styles.memo} numberOfLines={2}>
+                    메모: {item.memo}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          }
           return (
             <BookmarkRow
               key={`${item.documentPath}#${item.label}`}
@@ -171,6 +202,18 @@ export function BookmarksPanel({ theme, layout, workspaceId }: PluginWorkspacePa
       </ScrollView>
     </View>
   );
+}
+
+/** Opens the agent's tab and shows footnote `label` in the side panel once its view is ready. */
+function openAgentNote(workspaceId: string, agentId: string, label: string): void {
+  showAgentTab(workspaceId, agentId);
+  let tries = 0;
+  const attempt = () => {
+    const controller = existingChatController(agentId);
+    if (controller && controller.notes().some((n) => n.label === label)) controller.openNote(label);
+    else if (++tries < 20) setTimeout(attempt, 150);
+  };
+  attempt();
 }
 
 function formatTime(iso: string): string {

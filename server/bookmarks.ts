@@ -1,6 +1,7 @@
 import type { RpcInput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { readdir, readFile, stat } from "node:fs/promises";
+import { notesDirectory } from "./chat-notes";
 import type { bookmarksRpc } from "../shared/explain";
 import { listBookmarks } from "../shared/markdown";
 
@@ -35,6 +36,39 @@ export async function listWorkspaceBookmarks(
     const documentPath = await documentOf(file);
     const changed = new Date((await stat(file)).mtimeMs).toISOString();
     for (const bookmark of bookmarks) items.push({ documentPath, ...bookmark, bookmarkedAt: bookmark.bookmarkedAt ?? changed });
+  }
+  // Footnotes and instructions on this workspace's agent conversations.
+  let agentFiles: string[] = [];
+  try {
+    agentFiles = (await readdir(notesDirectory(), { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && /^[\w-]+\.comment\.md$/.test(entry.name))
+      .map((entry) => entry.name);
+  } catch {
+    // No agent notes yet.
+  }
+  for (const name of agentFiles) {
+    const path = `${notesDirectory()}/${name}`;
+    let text: string;
+    try {
+      text = await readFile(path, "utf8");
+    } catch {
+      continue;
+    }
+    const bookmarks = listBookmarks(text);
+    if (bookmarks.length === 0) continue;
+    const agentId = name.replace(/\.comment\.md$/, "");
+    const agent = paseo.agents.ref(agentId);
+    try {
+      await agent.refresh();
+    } catch {
+      continue;
+    }
+    if (agent.workspaceId !== workspaceId) continue;
+    const agentTitle = agent.current()?.title ?? null;
+    const changed = new Date((await stat(path)).mtimeMs).toISOString();
+    for (const bookmark of bookmarks) {
+      items.push({ documentPath: `agent:${agentId}`, agentId, agentTitle, ...bookmark, bookmarkedAt: bookmark.bookmarkedAt ?? changed });
+    }
   }
   // ISO times in UTC compare as strings; ties keep document and label order.
   const sign = order === "asc" ? 1 : -1;
