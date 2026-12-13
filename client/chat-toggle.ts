@@ -106,3 +106,23 @@ export function onChatSettingsChange(listener: () => void): () => void {
 export function chatAnnotationsEnabled(): boolean {
   return enabled;
 }
+
+/**
+ * Whether a follow-up asked in the side panel carries its footnote's instructions. Separate from
+ * the agent tab's "지시 포함" switch; kept in the browser (web).
+ */
+const FOLLOW_UP_KEY = "paseo-doc-ask:follow-up-directives";
+const storage = (globalThis as unknown as {
+  localStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void };
+}).localStorage;
+let followUpDirectives = storage?.getItem(FOLLOW_UP_KEY) !== "off";
+
+export function followUpDirectivesEnabled(): boolean {
+  return followUpDirectives;
+}
+
+export function setFollowUpDirectives(next: boolean): void {
+  followUpDirectives = next;
+  storage?.setItem(FOLLOW_UP_KEY, next ? "on" : "off");
+  emit();
+}

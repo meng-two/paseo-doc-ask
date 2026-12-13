@@ -30,7 +30,7 @@ import {
   toggledBookmark,
 } from "../shared/markdown";
 import { DeleteNoteModal, MemoModal, QuestionModal, shortTitle, type Theme } from "./doc-ask-panel";
-import { includeCommentsEnabled } from "./chat-toggle";
+import { followUpDirectivesEnabled } from "./chat-toggle";
 import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
 import { agentModelOf, liveSessionOf, sendToSession, sessionPrompt, startSession } from "./session";
 import { type Message, type NotesActions, publishNotes, refreshNotes } from "./notes-store";
@@ -481,7 +481,7 @@ class ChatController {
    * it: unsent, not held back, and only while the "지시 포함" switch is on. By their number.
    */
   footnoteDirectives(label: string): { label: string; number: number; quote: string; comment: string; images?: string[] }[] {
-    if (!includeCommentsEnabled()) return [];
+    if (!followUpDirectivesEnabled()) return [];
     const notes = this.notes();
     const numbers = directiveNumbers(notes);
     return notes

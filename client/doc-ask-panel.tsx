@@ -11,7 +11,7 @@ import {
 } from "@getpaseo/plugin/client";
 import { copyText, Loading, Markdown, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { type MutableRefObject, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { includeCommentsEnabled, onChatSettingsChange, setIncludeComments } from "./chat-toggle";
+import { followUpDirectivesEnabled, onChatSettingsChange, setFollowUpDirectives } from "./chat-toggle";
 import { type TextInput as NativeTextInput, Pressable, ScrollView, Text, View, type ViewStyle } from "react-native";
 import {
   type AskMode,
@@ -1779,7 +1779,7 @@ export function NoteDetail({
   const [followUp, setFollowUp] = useState("");
   // Unsent, not held back instructions on this footnote ride with the follow-up while the
   // "지시 포함" switch is on, and are marked used.
-  const includeOn = useSyncExternalStore(onChatSettingsChange, includeCommentsEnabled);
+  const includeOn = useSyncExternalStore(onChatSettingsChange, followUpDirectivesEnabled);
   const riding = (instructions?.notes ?? []).filter((n) => !n.meta.sent && !n.meta.excluded).length;
   const followUpField = useRef<NativeTextInput>(null);
   useEffect(() => {
@@ -2149,11 +2149,7 @@ export function NoteDetail({
       </View>
       {showsNote && riding > 0 ? (
         <Pressable
-          onPress={() =>
-            void setIncludeComments(!includeOn).catch((cause: unknown) =>
-              console.error("[doc-ask] Could not save the comment switch", cause),
-            )
-          }
+          onPress={() => setFollowUpDirectives(!includeOn)}
           accessibilityRole="switch"
           accessibilityState={{ checked: includeOn }}
           accessibilityLabel="후속 질문에 지시 포함"
