@@ -20,7 +20,7 @@ import {
   resetRpc,
 } from "../shared/explain";
 import { directoryOf } from "../shared/links";
-import { directiveNumbers, type Footnote, plainLine, splitTitle } from "../shared/markdown";
+import { directiveNumbers, type Footnote, plainLine, splitFollowUps, splitTitle } from "../shared/markdown";
 
 /** Height of the footnote list: about eight one-line rows. */
 const LIST_HEIGHT = 240;
@@ -219,6 +219,9 @@ ${notes?.message?.note ?? ""}`);
       sectionCount: { color: theme.colors.foregroundMuted, fontSize: 12, opacity: 0.7 },
       listEmpty: { color: theme.colors.foregroundMuted, fontSize: 13, paddingHorizontal: pad, paddingVertical: 6 },
       text: { color: theme.colors.foreground, fontSize: 13 },
+      counts: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6, paddingTop: 2 },
+      count: { flexDirection: "row" as const, alignItems: "center" as const, gap: 2 },
+      countText: { fontSize: 11, fontVariant: ["tabular-nums" as const] },
       row: {
         flexDirection: "row" as const,
         alignItems: "flex-start" as const,
@@ -287,6 +290,33 @@ ${notes?.message?.note ?? ""}`);
 
   // A sent instruction is struck through instead of labelled.
   const struck = { color: theme.colors.foregroundMuted, textDecorationLine: "line-through" as const };
+
+  // How many instructions each footnote carries on its passages.
+  const instructionCounts = new Map<string, number>();
+  for (const n of notes.notes) {
+    const on = n.meta.comment ? n.meta.footnote?.label : undefined;
+    if (on) instructionCounts.set(on, (instructionCounts.get(on) ?? 0) + 1);
+  }
+  /** Small counts at a row's right: questions (its own plus follow-ups) from 2, instructions from 1. */
+  const counts = (note: Footnote) => {
+    const questions = splitFollowUps(note.content).length;
+    const instructions = instructionCounts.get(note.label) ?? 0;
+    if (questions < 2 && instructions === 0) return null;
+    const badge = (icon: string, count: number, color: string, label: string) => (
+      <View accessibilityLabel={label} style={styles.count}>
+        <Icon name={icon as "Star"} size={11} color={color} />
+        <Text style={[styles.countText, { color }]}>{count}</Text>
+      </View>
+    );
+    return (
+      <View style={styles.counts}>
+        {questions >= 2
+          ? badge("MessageCircleQuestion", questions, theme.colors.foregroundMuted, `질문 ${questions}개`)
+          : null}
+        {instructions > 0 ? badge("MessageSquareQuote", instructions, theme.colors.accent, `지시 ${instructions}개`) : null}
+      </View>
+    );
+  };
 
   const row = (note: Footnote) => {
     const [title = "", ...rest] = note.content.split("\n");
@@ -410,6 +440,7 @@ ${notes?.message?.note ?? ""}`);
             onPress={() => actions.deleteNote(note.label)}
           />
         ) : null}
+        {instruction ? null : counts(note)}
         {note.meta.bookmark ? <Icon name="Star" size={13} color={theme.colors.statusWarning} /> : null}
       </Pressable>
     );
