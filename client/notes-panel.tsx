@@ -1,9 +1,10 @@
 import { type PluginWorkspacePanelProps, useRpc, useSettings, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { IconButton, type PressState } from "./controls";
+import { bookmarkOnly, onBookmarkOnlyChange, setBookmarkOnly } from "./bookmark-mode";
 import { copyElementId, type FootnoteInstructions, NoteDetail, PromptModal } from "./doc-ask-panel";
 import { openBookmarksPanel } from "./host";
 import { ModelPopover } from "./model-popover";
@@ -114,6 +115,9 @@ ${notes?.message?.note ?? ""}`);
   const [listHeight, setListHeight] = useState(savedListHeight);
   // List rows by label, so the open footnote's status bar can scroll its row into view.
   const rowViews = useRef(new Map<string, View>());
+  const onlyBookmarks = useSyncExternalStore(onBookmarkOnlyChange, () =>
+    notes ? bookmarkOnly(notes.path) : false,
+  );
   const cancel = useRpc(explainCancelRpc);
   const findSession = useRpc(explainSessionRpc);
   const pendingRequest = notes?.message?.kind === "pending" ? notes.message.requestId : undefined;
@@ -282,11 +286,13 @@ ${notes?.message?.note ?? ""}`);
   const ownLabel = "지시";
   // What an instruction goes out with: the next message, or on a document the next question.
   const next = chat ? "다음 메시지" : "다음 질문";
-  const footnotes = notes.notes.filter((note) => !note.meta.comment);
+  // The star switch shows only bookmarked items of this document or conversation.
+  const shown = onlyBookmarks ? notes.notes.filter((note) => note.meta.bookmark) : notes.notes;
+  const footnotes = shown.filter((note) => !note.meta.comment);
   // Instructions going out come first, by number; held-back ones next; those already sent last, muted.
   const numbers = directiveNumbers(notes.notes);
   const place = (note: Footnote) => numbers.get(note.label) ?? (note.meta.sent ? Infinity : Number.MAX_SAFE_INTEGER);
-  const own = notes.notes
+  const own = shown
     .filter((note) => note.meta.comment)
     .sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
 
@@ -480,6 +486,8 @@ ${notes?.message?.note ?? ""}`);
           hasRunningSession={hasRunningSession}
           sessionsTriggerRef={sessionsTriggerRef}
           onToggleSessions={toggleSessions}
+          bookmarkOnly={onlyBookmarks}
+          onToggleBookmarkOnly={() => setBookmarkOnly(notes.path, !onlyBookmarks)}
         />
       </View>
       <ScrollView
@@ -555,6 +563,7 @@ ${notes?.message?.note ?? ""}`);
         rightOffset={pad}
         triggerRef={modelTriggerRef}
         onClose={closeModel}
+        extra={<PromptSettingRow theme={theme} />}
       />
       <SessionsPopover
         open={sessionsOpen}
@@ -570,6 +579,7 @@ ${notes?.message?.note ?? ""}`);
         triggerRef={sessionsTriggerRef}
         onOpenAgent={(agentId) => navigation?.openAgent({ agentId })}
         onClose={closeSessions}
+        extra={<ResetContextRow workspaceId={workspaceId} theme={theme} />}
       />
     </View>
   );
@@ -671,7 +681,12 @@ function PanelTools({
   hasRunningSession,
   sessionsTriggerRef,
   onToggleSessions,
+  bookmarkOnly,
+  onToggleBookmarkOnly,
 }: {
+  /** Whether the list shows only bookmarked items, and new ones start bookmarked. */
+  bookmarkOnly: boolean;
+  onToggleBookmarkOnly: () => void;
   workspaceId: string;
   theme: PluginWorkspacePanelProps["theme"];
   commit: NotesSnapshot["commit"];
@@ -684,44 +699,23 @@ function PanelTools({
   sessionsTriggerRef: RefObject<View | null>;
   onToggleSessions: () => void;
 }) {
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const prompt = useSettings(promptSettings);
   const model = useSettings(modelSettings);
-  const hasPrompt = prompt.status === "ready" && prompt.values.extraPrompt.trim() !== "";
-  const [promptOpen, setPromptOpen] = useState(false);
-  const reset = useRpc(resetRpc);
-  const [resetting, setResetting] = useState(false);
-  const [resetArmed, setResetArmed] = useState(false);
-  useEffect(() => setResetArmed(false), [workspaceId]);
-  useEffect(() => {
-    if (!resetArmed) return;
-    const timer = setTimeout(() => setResetArmed(false), RESET_ARM_MS);
-    return () => clearTimeout(timer);
-  }, [resetArmed]);
-
   const modelValue = model.status === "ready" ? model.values : defaultModelConfig();
   const modelSummary = `${modelValue.model}${modelValue.thinkingOptionId ? ` · ${modelValue.thinkingOptionId}` : ""}`;
 
-  const resetContext = async () => {
-    if (resetting) return;
-    setResetting(true);
-    try {
-      // Runs after any question in flight; the next question starts a fresh session.
-      await reset({ workspaceId });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["doc-ask", "workspace-sessions", workspaceId] }),
-        queryClient.invalidateQueries({ queryKey: ["doc-ask", "sessions"] }),
-      ]);
-      toast.show("컨텍스트를 지웠습니다. 다음 요청부터 새 세션으로 시작합니다.", { variant: "success" });
-    } catch (cause) {
-      toast.error(`컨텍스트를 지우지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`);
-    } finally {
-      setResetting(false);
-    }
-  };
   return (
     <>
+      <IconButton
+        icon="Star"
+        label={
+          bookmarkOnly
+            ? "북마크만 보는 중 (새 질문·지시는 북마크된 채로 추가). 누르면 모두 보기"
+            : "이 목록에서 북마크만 보기 (켜면 새 질문·지시도 북마크된 채로 추가)"
+        }
+        theme={theme}
+        color={bookmarkOnly ? theme.colors.statusWarning : undefined}
+        onPress={onToggleBookmarkOnly}
+      />
       <IconButton icon="Bookmark" label="워크스페이스 북마크 목록" theme={theme} onPress={() => openBookmarksPanel(workspaceId)} />
       {commit ? (
         <IconButton
@@ -734,29 +728,6 @@ function PanelTools({
           }}
         />
       ) : null}
-      <View>
-        <IconButton
-          icon="ScrollText"
-          label={hasPrompt ? "함께 보낼 프롬프트 (설정됨)" : "함께 보낼 프롬프트 설정"}
-          theme={theme}
-          color={hasPrompt ? theme.colors.foreground : undefined}
-          onPress={() => setPromptOpen(true)}
-        />
-        {hasPrompt ? (
-          <View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 4,
-              right: 4,
-              width: 6,
-              height: 6,
-              borderRadius: 3,
-              backgroundColor: theme.colors.accent,
-            }}
-          />
-        ) : null}
-      </View>
       <View ref={modelTriggerRef} collapsable={false}>
         <IconButton
           icon="Cpu"
@@ -766,28 +737,6 @@ function PanelTools({
           onPress={onToggleModel}
         />
       </View>
-      <IconButton
-        icon="Eraser"
-        label={
-          resetting
-            ? "컨텍스트 지우는 중…"
-            : resetArmed
-              ? "한 번 더 누르면 컨텍스트 지우기"
-              : "해설 에이전트 컨텍스트 지우기 (두 번 눌러 실행)"
-        }
-        theme={theme}
-        color={resetting ? theme.colors.accent : resetArmed ? theme.colors.statusDanger : undefined}
-        onPress={() => {
-          if (resetting) return;
-          if (!resetArmed) {
-            setResetArmed(true);
-            toast.show("한 번 더 누르면 컨텍스트를 지웁니다.", { variant: "warning", durationMs: RESET_ARM_MS });
-            return;
-          }
-          setResetArmed(false);
-          void resetContext();
-        }}
-      />
       <View ref={sessionsTriggerRef} collapsable={false}>
         <IconButton
           icon="MessageCircleQuestion"
@@ -811,8 +760,111 @@ function PanelTools({
           />
         ) : null}
       </View>
+    </>
+  );
+}
+
+/** In the model settings: opens the prompt sent with every question. */
+function PromptSettingRow({ theme }: { theme: PluginWorkspacePanelProps["theme"] }) {
+  const prompt = useSettings(promptSettings);
+  const hasPrompt = prompt.status === "ready" && prompt.values.extraPrompt.trim() !== "";
+  const [promptOpen, setPromptOpen] = useState(false);
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setPromptOpen(true)}
+        style={({ hovered }: PressState) => [
+          {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        paddingVertical: 6,
+        paddingHorizontal: 4,
+        borderRadius: 6,
+      },
+          hovered ? { backgroundColor: theme.colors.surface2 } : null,
+        ]}
+      >
+        <Icon name="ScrollText" size={14} color={hasPrompt ? theme.colors.accent : theme.colors.foregroundMuted} />
+        <Text style={{ flex: 1, fontSize: 13, color: theme.colors.foreground }}>함께 보낼 지시 프롬프트</Text>
+        <Text style={{ fontSize: 12, color: hasPrompt ? theme.colors.accent : theme.colors.foregroundMuted }}>
+          {hasPrompt ? "설정됨" : "없음"}
+        </Text>
+      </Pressable>
       <PromptModal open={promptOpen} theme={theme} onClose={() => setPromptOpen(false)} />
     </>
+  );
+}
+
+/** In the sessions list: clears the explainer's context, on a second press. */
+function ResetContextRow({ workspaceId, theme }: { workspaceId: string; theme: PluginWorkspacePanelProps["theme"] }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const reset = useRpc(resetRpc);
+  const [resetting, setResetting] = useState(false);
+  const [resetArmed, setResetArmed] = useState(false);
+  useEffect(() => setResetArmed(false), [workspaceId]);
+  useEffect(() => {
+    if (!resetArmed) return;
+    const timer = setTimeout(() => setResetArmed(false), RESET_ARM_MS);
+    return () => clearTimeout(timer);
+  }, [resetArmed]);
+
+  const resetContext = async () => {
+    if (resetting) return;
+    setResetting(true);
+    try {
+      // Runs after any question in flight; the next question starts a fresh session.
+      await reset({ workspaceId });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["doc-ask", "workspace-sessions", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["doc-ask", "sessions"] }),
+      ]);
+      toast.show("컨텍스트를 지웠습니다. 다음 요청부터 새 세션으로 시작합니다.", { variant: "success" });
+    } catch (cause) {
+      toast.error(`컨텍스트를 지우지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`);
+    } finally {
+      setResetting(false);
+    }
+  };
+  const label = resetting
+    ? "컨텍스트 지우는 중…"
+    : resetArmed
+      ? "한 번 더 누르면 컨텍스트 지우기"
+      : "해설 에이전트 컨텍스트 지우기";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => {
+        if (resetting) return;
+        if (!resetArmed) {
+          setResetArmed(true);
+          toast.show("한 번 더 누르면 컨텍스트를 지웁니다.", { variant: "warning", durationMs: RESET_ARM_MS });
+          return;
+        }
+        setResetArmed(false);
+        void resetContext();
+      }}
+      style={({ hovered }: PressState) => [
+        {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        paddingVertical: 6,
+        paddingHorizontal: 4,
+        borderRadius: 6,
+      },
+        hovered ? { backgroundColor: theme.colors.surface2 } : null,
+      ]}
+    >
+      <Icon
+        name="Eraser"
+        size={14}
+        color={resetting ? theme.colors.accent : resetArmed ? theme.colors.statusDanger : theme.colors.foregroundMuted}
+      />
+      <Text style={{ fontSize: 13, color: resetArmed ? theme.colors.statusDanger : theme.colors.foreground }}>{label}</Text>
+    </Pressable>
   );
 }
 

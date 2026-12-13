@@ -11,6 +11,7 @@ import {
 } from "@getpaseo/plugin/client";
 import { copyText, Loading, Markdown, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { type MutableRefObject, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { startBookmark } from "./bookmark-mode";
 import { followUpDirectivesEnabled, onChatSettingsChange, setFollowUpDirectives } from "./chat-toggle";
 import { type TextInput as NativeTextInput, Pressable, ScrollView, Text, View, type ViewStyle } from "react-native";
 import {
@@ -395,7 +396,10 @@ function DocAskViewer(props: PluginFilePanelProps) {
             ? locateSelection(latest, anchor.range, anchor.text)
             : locateRendered(latest, anchor.text, anchor.hint);
         if (!at) return failed("저장 실패: 선택한 부분을 원문에서 찾지 못했습니다.");
-        const annotated = annotate(latest, latestComments, at, label, subject, answer, agentId ? { session: agentId } : {});
+        const annotated = annotate(latest, latestComments, at, label, subject, answer, {
+          ...(agentId ? { session: agentId } : {}),
+          bookmark: startBookmark(file.path),
+        });
         const failure = await saveAnnotated(latest, latestComments, annotated);
         if (failure) return failed(failure);
         return { kind: "saved", title, status: "문서에 반영했습니다.", answer, note: annotated.id, ...sessionField };
@@ -442,7 +446,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
           toast.error("선택한 부분을 원문에서 찾지 못했습니다.");
           return false;
         }
-        const annotated = annotate(latest, latestComments, at, "지시", anchor.text, comment, { comment: true, excluded, images });
+        const annotated = annotate(latest, latestComments, at, "지시", anchor.text, comment, { comment: true, excluded, images, bookmark: startBookmark(file.path) });
         const failure = await saveAnnotated(latest, latestComments, annotated);
         if (failure) {
           toast.error(failure);

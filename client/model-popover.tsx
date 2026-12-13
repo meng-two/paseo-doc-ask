@@ -1,7 +1,7 @@
 import { usePaseo, useRpc, useSettings, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   defaultModelConfig,
@@ -428,6 +428,7 @@ export function ModelPopover({
   rightOffset,
   triggerRef,
   onClose,
+  extra,
 }: {
   open: boolean;
   workspaceId: string;
@@ -435,6 +436,8 @@ export function ModelPopover({
   rightOffset: number;
   triggerRef: RefObject<View | null>;
   onClose: () => void;
+  /** More settings shown under the model, such as the prompt sent with every question. */
+  extra?: ReactNode;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -569,6 +572,7 @@ export function ModelPopover({
           ) : null}
 
           <ModelChooser enabled={open} workspaceId={workspaceId} theme={theme} value={draft} onChange={setDraft} />
+          {extra}
 
           {changed ? (
             <Text style={styles.muted}>저장하면 기존 유휴 해설 세션을 정리하고 다음 질문부터 새 모델·Effort로 시작합니다.</Text>

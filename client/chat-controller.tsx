@@ -30,6 +30,7 @@ import {
   toggledBookmark,
 } from "../shared/markdown";
 import { DeleteNoteModal, MemoModal, QuestionModal, shortTitle, type Theme } from "./doc-ask-panel";
+import { startBookmark } from "./bookmark-mode";
 import { followUpDirectivesEnabled } from "./chat-toggle";
 import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
 import { agentModelOf, liveSessionOf, sendToSession, sessionPrompt, startSession } from "./session";
@@ -335,7 +336,7 @@ class ChatController {
           label,
           subject,
           answer,
-          agentId ? { session: agentId } : {},
+          { ...(agentId ? { session: agentId } : {}), bookmark: startBookmark(`agent:${this.agentId}`) },
         );
         id = result.id;
         return result.comments;
@@ -365,6 +366,7 @@ class ChatController {
             comment: true,
             excluded,
             images,
+            bookmark: startBookmark(`agent:${this.agentId}`),
           }).comments,
         "",
       );
@@ -437,7 +439,11 @@ class ChatController {
   ): Promise<string | null> {
     try {
       return await this.update(
-        (latest) => commentOnFootnote(latest, parentLabel, quote, comment, { excluded, images })?.comments ?? null,
+        (latest) => commentOnFootnote(latest, parentLabel, quote, comment, {
+          excluded,
+          images,
+          bookmark: startBookmark(`agent:${this.agentId}`),
+        })?.comments ?? null,
         "이 각주를 찾지 못했습니다.",
       );
     } catch (cause) {

@@ -337,7 +337,15 @@ export function annotate(
   label: string,
   subject: string,
   answer: string,
-  options: { comment?: boolean; excluded?: boolean; images?: string[]; session?: string; agent?: string } = {},
+  options: {
+    comment?: boolean;
+    excluded?: boolean;
+    images?: string[];
+    session?: string;
+    agent?: string;
+    /** Starts the footnote bookmarked. */
+    bookmark?: { bookmark?: true; bookmarkedAt?: string };
+  } = {},
 ): { doc: string; comments: string; id: string } {
   const overlaps = findAnnotations(doc).some((note) => note.span.from < at.to && note.span.to > at.from);
   const id = nextFootnoteLabel(`${doc}\n${comments}`);
@@ -354,8 +362,9 @@ export function annotate(
       : doc.slice(0, offset) + ref + doc.slice(offset);
   const plain = buildFootnote(id, label, subject, answer);
   const definition =
-    options.comment || options.session || options.agent
+    options.comment || options.session || options.agent || options.bookmark?.bookmark
       ? (setNoteMeta(plain, id, {
+          ...options.bookmark,
           ...(options.comment ? { comment: true } : {}),
           ...(options.comment && options.excluded ? { excluded: true } : {}),
           ...(options.comment && options.images?.length ? { images: options.images } : {}),

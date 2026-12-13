@@ -1,7 +1,7 @@
 import { usePaseo } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { EXPLAINER_LABEL } from "../shared/explain";
 import type { PressState } from "./controls";
@@ -70,7 +70,10 @@ export function SessionsPopover({
   triggerRef,
   onOpenAgent,
   onClose,
+  extra,
 }: {
+  /** Actions shown under the list, such as clearing the explainer's context. */
+  extra?: ReactNode;
   open: boolean;
   workspaceId: string;
   sessions: WorkspaceSession[];
@@ -263,6 +266,7 @@ export function SessionsPopover({
             <Text style={styles.muted}>이 Paseo 버전은 플러그인에서 에이전트를 열 수 없습니다.</Text>
           </View>
         ) : null}
+        {extra ? <View style={styles.footer}>{extra}</View> : null}
       </View>
     </>
   );

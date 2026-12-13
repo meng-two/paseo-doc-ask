@@ -389,7 +389,7 @@ export function commentOnFootnote(
   parentLabel: string,
   quote: string,
   comment: string,
-  options: { excluded?: boolean; images?: string[] } = {},
+  options: { excluded?: boolean; images?: string[]; bookmark?: { bookmark?: true; bookmarkedAt?: string } } = {},
 ): { comments: string; id: string } | null {
   const parent = chatNotes(comments).find((note) => note.label === parentLabel);
   if (!parent?.meta.anchor || parent.meta.comment) return null;
@@ -402,6 +402,7 @@ export function commentOnFootnote(
     anchor: parent.meta.anchor,
     comment: true,
     footnote: { label: parentLabel, title, quote },
+    ...options.bookmark,
     ...(options.excluded ? { excluded: true } : {}),
     ...(options.images?.length ? { images: options.images } : {}),
   };
@@ -576,7 +577,15 @@ export function annotateChat(
   heading: string,
   subject: string,
   answer: string,
-  options: { comment?: boolean; excluded?: boolean; images?: string[]; session?: string; agent?: string } = {},
+  options: {
+    comment?: boolean;
+    excluded?: boolean;
+    images?: string[];
+    session?: string;
+    agent?: string;
+    /** Starts the footnote bookmarked. */
+    bookmark?: { bookmark?: true; bookmarkedAt?: string };
+  } = {},
 ): { comments: string; id: string } {
   const id = nextFootnoteLabel(comments);
   const existing = comments.replace(/\s+$/, "");
@@ -589,6 +598,7 @@ export function annotateChat(
     ...(options.comment && options.images?.length ? { images: options.images } : {}),
     ...(options.session ? { session: options.session } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
+    ...options.bookmark,
   };
   return { comments: setNoteMeta(appended, id, meta) ?? appended, id };
 }
