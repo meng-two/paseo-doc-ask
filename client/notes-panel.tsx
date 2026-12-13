@@ -318,6 +318,16 @@ ${notes?.message?.note ?? ""}`);
     );
   };
 
+  // List rows by label, so the open footnote's status bar can scroll its row into view.
+  const rowViews = useRef(new Map<string, View>());
+  const revealRow = (label: string) => {
+    const element = rowViews.current.get(label) as unknown as
+      | { scrollIntoView?: (options: object) => void; focus?: () => void }
+      | undefined;
+    element?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    element?.focus?.();
+  };
+
   const row = (note: Footnote) => {
     const [title = "", ...rest] = note.content.split("\n");
     // An instruction shows no number in the answer: list it by its text, then its passage.
@@ -329,6 +339,10 @@ ${notes?.message?.note ?? ""}`);
     return (
       <Pressable
         key={note.label}
+        ref={(view: View | null) => {
+          if (view) rowViews.current.set(note.label, view);
+          else rowViews.current.delete(note.label);
+        }}
         accessibilityRole="button"
         accessibilityLabel={
           sessionAgent ? "세션으로 이동" : instruction ? (sent ? "보낸 지시로 이동" : "지시로 이동") : `각주 ${note.number}로 이동`
@@ -500,16 +514,22 @@ ${notes?.message?.note ?? ""}`);
         <ListResizer height={listHeight} onChange={setListHeight} color={theme.colors.accent} />
       ) : null}
       {message ? (
-        <ScrollView
-          ref={detail.ref}
-          style={styles.detailScroll}
-          contentContainerStyle={styles.detail}
-          onScroll={detail.onScroll}
-          scrollEventThrottle={100}
-          // The view stays where it was scrolled while an answer is written and once it is saved.
-          onContentSizeChange={() => void detail.onContentSizeChange()}
-        >
+        // The status bar and the follow-up field stay put; only the footnote between them scrolls.
+        <View style={[styles.detailScroll, styles.detail]}>
           <NoteDetail
+            wrapBody={(body) => (
+              <ScrollView
+                ref={detail.ref}
+                style={{ flex: 1, minHeight: 0 }}
+                onScroll={detail.onScroll}
+                scrollEventThrottle={100}
+                // The view stays where it was scrolled while an answer is written and once it is saved.
+                onContentSizeChange={() => void detail.onContentSizeChange()}
+              >
+                {body}
+              </ScrollView>
+            )}
+            onPressHeader={message.note ? () => revealRow(message.note!) : undefined}
             message={message}
             theme={theme}
             note={openNote}
@@ -525,7 +545,7 @@ ${notes?.message?.note ?? ""}`);
             onCancel={pendingRequest ? () => void cancelRequest(pendingRequest) : undefined}
             onOpenSession={pendingRequest && navigation ? () => void openSession(pendingRequest) : undefined}
           />
-        </ScrollView>
+        </View>
       ) : null}
       {Dialogs ? <Dialogs theme={theme} /> : null}
       <ModelPopover
@@ -556,7 +576,30 @@ ${notes?.message?.note ?? ""}`);
 }
 
 /** Scroll offsets of the panel's list and detail, by the tab they belong to. */
-const savedScroll = new Map<string, number>();
+/** Scroll offsets by panel and tab, kept for the browser session so a reload keeps them too. */
+const SCROLL_KEY = "paseo-doc-ask:panel-scroll";
+const scrollStore = (globalThis as unknown as {
+  sessionStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void };
+}).sessionStorage;
+const savedScroll = new Map<string, number>(
+  (() => {
+    try {
+      return JSON.parse(scrollStore?.getItem(SCROLL_KEY) ?? "[]") as [string, number][];
+    } catch {
+      return [];
+    }
+  })(),
+);
+let scrollSaveTimer: ReturnType<typeof setTimeout> | undefined;
+function saveScroll(key: string, y: number): void {
+  savedScroll.set(key, y);
+  if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
+  scrollSaveTimer = setTimeout(() => {
+    // Only the newest offsets are kept, so the store stays small.
+    const recent = [...savedScroll].slice(-200);
+    scrollStore?.setItem(SCROLL_KEY, JSON.stringify(recent));
+  }, 300);
+}
 /** How long after a tab switch a content resize may still move the view to the saved offset. */
 const RESTORE_WINDOW_MS = 300;
 
@@ -582,7 +625,11 @@ function useRememberedScroll(key: string | null) {
   return {
     ref,
     onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (key && !restoring.current) savedScroll.set(key, event.nativeEvent.contentOffset.y);
+      if (key && !restoring.current) {
+        // Re-inserted so the newest offsets come last.
+        savedScroll.delete(key);
+        saveScroll(key, event.nativeEvent.contentOffset.y);
+      }
     },
     /** Re-applies a pending restore once the content has laid out. True when it did. */
     onContentSizeChange: (): boolean => {

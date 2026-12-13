@@ -10,7 +10,7 @@ import {
   useWorkspace,
 } from "@getpaseo/plugin/client";
 import { copyText, Loading, Markdown, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { type MutableRefObject, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type MutableRefObject, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { followUpDirectivesEnabled, onChatSettingsChange, setFollowUpDirectives } from "./chat-toggle";
 import { type TextInput as NativeTextInput, Pressable, ScrollView, Text, View, type ViewStyle } from "react-native";
 import {
@@ -127,6 +127,20 @@ const DELETE_ARM_MS = 3000;
 const viewSchema = z.object({ view: z.enum(["preview", "source"]) });
 const defaultView = { view: "preview" } as const;
 
+/**
+ * The footnote each file tab last showed in the side panel, by `workspace` + path, so the panel
+ * comes back to it when the tab is shown again or reopened. Kept for the browser session.
+ */
+const OPEN_NOTE_KEY = "paseo-doc-ask:open-note:";
+const sessionStore = (globalThis as unknown as {
+  sessionStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
+}).sessionStorage;
+
+function rememberedNote(key: string): Message | null {
+  const label = sessionStore?.getItem(OPEN_NOTE_KEY + key);
+  return label ? { kind: "note", title: "", status: "각주", answer: null, note: label } : null;
+}
+
 /** Web: Paseo's Markdown preview or a read-only source view, both answering selections. */
 function DocAskViewer(props: PluginFilePanelProps) {
   const { file, theme, workspaceId, tab, layout } = props;
@@ -139,7 +153,14 @@ function DocAskViewer(props: PluginFilePanelProps) {
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const root = useRef<View>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [message, setMessage] = useState<Message | null>(null);
+  const tabKey = `${workspaceId}\n${file.path}`;
+  const [message, setMessage] = useState<Message | null>(() => rememberedNote(tabKey));
+  // The footnote shown is remembered for this tab; a request in flight keeps the one it is on.
+  useEffect(() => {
+    if (message?.kind === "pending") return;
+    if (message?.note) sessionStore?.setItem(OPEN_NOTE_KEY + tabKey, message.note);
+    else sessionStore?.removeItem(OPEN_NOTE_KEY + tabKey);
+  }, [message, tabKey]);
   // The side "주석" panel follows this viewer once it publishes; the latest state is kept here.
   const owner = useRef(Symbol("doc-ask-viewer")).current;
   const snapshotRef = useRef<NotesSnapshot | null>(null);
@@ -1720,7 +1741,16 @@ export function NoteDetail({
   instructions,
   onCancel,
   onOpenSession,
+  wrapBody,
+  onPressHeader,
 }: {
+  /**
+   * Wraps the scrolling middle (memo, answer) so the status bar above and the follow-up field
+   * below stay put. Without it everything flows as one column.
+   */
+  wrapBody?: (body: ReactNode) => ReactNode;
+  /** Pressing the status bar off its buttons: shows the footnote in the list. */
+  onPressHeader?: () => void;
   message: Message;
   theme: Theme;
   /** The footnote the message is about, with its current content, if any. */
@@ -1776,7 +1806,14 @@ export function NoteDetail({
   }, [selection, showsNote, discardSelection]);
   // The box belongs to the footnote it was opened on.
   useEffect(() => discardSelection(), [message.note, discardSelection]);
-  const [followUp, setFollowUp] = useState("");
+  const draftKey = showsNote ? `${source ?? ""}#${note.label}` : null;
+  const [followUp, setFollowUpState] = useState(() => (draftKey ? (followUpDrafts.get(draftKey) ?? "") : ""));
+  const setFollowUp = (text: string) => {
+    setFollowUpState(text);
+    if (!draftKey) return;
+    if (text) followUpDrafts.set(draftKey, text);
+    else followUpDrafts.delete(draftKey);
+  };
   // Unsent, not held back instructions on this footnote ride with the follow-up while the
   // "지시 포함" switch is on, and are marked used.
   const includeOn = useSyncExternalStore(onChatSettingsChange, followUpDirectivesEnabled);
@@ -1785,7 +1822,8 @@ export function NoteDetail({
   useEffect(() => {
     if (focusRequest) followUpField.current?.focus();
   }, [focusRequest]);
-  useEffect(() => setFollowUp(""), [message.note]);
+  // Each footnote keeps its own unsent follow-up, across footnotes and tabs.
+  useEffect(() => setFollowUpState(draftKey ? (followUpDrafts.get(draftKey) ?? "") : ""), [draftKey]);
 
   // A follow-up on a passage links both ways: the passage is painted, shows the follow-up on
   // hover and scrolls to it on click; the follow-up's quote (or heading) scrolls to the passage.
@@ -1965,10 +2003,20 @@ export function NoteDetail({
     }
   }
 
-  return (
-    <View style={styles.box}>
+  const header = (
       <View style={styles.header}>
-        <Text style={styles.status}>{message.status}</Text>
+        {onPressHeader ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="목록에서 이 항목 보기"
+            onPress={onPressHeader}
+            style={{ flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "center" }}
+          >
+            <Text style={styles.status}>{message.status}</Text>
+          </Pressable>
+        ) : (
+          <Text style={styles.status}>{message.status}</Text>
+        )}
         {onOpenSession ? (
           <IconButton icon="ExternalLink" label="세션 열기" theme={theme} onPress={onOpenSession} />
         ) : null}
@@ -2009,6 +2057,9 @@ export function NoteDetail({
           />
         ) : null}
       </View>
+  );
+  const body = (
+    <>
       {memo ? (
         <View style={styles.memo}>
           <Text style={styles.memoLabel}>메모</Text>
@@ -2147,6 +2198,10 @@ export function NoteDetail({
           </>
         ) : null}
       </View>
+    </>
+  );
+  const footer = (
+    <>
       {showsNote && riding > 0 ? (
         <Pressable
           onPress={() => setFollowUpDirectives(!includeOn)}
@@ -2200,9 +2255,29 @@ export function NoteDetail({
           style={styles.followUp}
         />
       ) : null}
+    </>
+  );
+
+  if (!wrapBody) {
+    return (
+      <View style={styles.box}>
+        {header}
+        {body}
+        {footer}
+      </View>
+    );
+  }
+  return (
+    <View style={[styles.box, { flex: 1, minHeight: 0 }]}>
+      {header}
+      {wrapBody(<View style={styles.box}>{body}</View>)}
+      {footer}
     </View>
   );
 }
+
+/** Unsent follow-up questions by footnote (`source#label`), kept while the app runs. */
+const followUpDrafts = new Map<string, string>();
 
 /** Native has no selection or hover: Paseo's Markdown preview with footnotes listed at the end. */
 function NativePreview({ file, theme, layout }: PluginFilePanelProps) {
