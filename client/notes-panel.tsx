@@ -112,6 +112,8 @@ ${notes?.message?.note ?? ""}`);
   // A question being answered can be canceled, or its explainer session opened to watch it.
   const toast = useToast();
   const [listHeight, setListHeight] = useState(savedListHeight);
+  // List rows by label, so the open footnote's status bar can scroll its row into view.
+  const rowViews = useRef(new Map<string, View>());
   const cancel = useRpc(explainCancelRpc);
   const findSession = useRpc(explainSessionRpc);
   const pendingRequest = notes?.message?.kind === "pending" ? notes.message.requestId : undefined;
@@ -319,7 +321,6 @@ ${notes?.message?.note ?? ""}`);
   };
 
   // List rows by label, so the open footnote's status bar can scroll its row into view.
-  const rowViews = useRef(new Map<string, View>());
   const revealRow = (label: string) => {
     const element = rowViews.current.get(label) as unknown as
       | { scrollIntoView?: (options: object) => void; focus?: () => void }
