@@ -33,6 +33,7 @@ import {
 import { DeleteNoteModal, MemoModal, QuestionModal, shortTitle, type Theme } from "./doc-ask-panel";
 import { startBookmark } from "./bookmark-mode";
 import { followUpDirectivesEnabled } from "./chat-toggle";
+import { announceRequest } from "./pending-passages";
 import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
 import { agentModelOf, liveSessionOf, sendToSession, sessionPrompt, startSession } from "./session";
 import { type Message, type NotesActions, publishNotes, refreshNotes } from "./notes-store";
@@ -563,12 +564,30 @@ class ChatController {
       else deps.toast.show(`${shortTitle(title)} — ${message.status}`, { variant: "success" });
     };
     const requestId = newRequestId();
-    this.set({ message: { kind: "pending", title, status: "AI에게 묻는 중…", answer: null, note, requestId } });
+    const pendingMessage = (answer: string | null): Message => ({
+      kind: "pending",
+      title,
+      status: "AI에게 묻는 중…",
+      answer,
+      note,
+      requestId,
+    });
+    this.set({ message: pendingMessage(null) });
     this.showSidePanel();
     // The answer shows while it is written, as long as this request owns the panel.
+    let draftSoFar: string | null = null;
+    let finished = false;
     const stopFollowing = followAnswer(requestId, (draft) => {
+      draftSoFar = draft;
       const current = this.state.message;
       if (this.latestRequest === request && current?.kind === "pending") this.set({ message: { ...current, answer: draft } });
+    });
+    // Clicking the passage while it is answered takes the panel back for this request.
+    announceRequest(() => {
+      if (finished) return;
+      this.latestRequest = request;
+      this.set({ message: pendingMessage(draftSoFar) });
+      this.showSidePanel();
     });
     try {
       const result = await work(deps, requestId);
@@ -582,6 +601,7 @@ class ChatController {
       const reason = cause instanceof Error ? cause.message : String(cause);
       report({ kind: "failed", title, status: `요청 실패: ${reason}`, answer: null, note });
     } finally {
+      finished = true;
       stopFollowing();
     }
   }

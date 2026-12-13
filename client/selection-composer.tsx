@@ -8,7 +8,7 @@ import { ImageStrip, useImageAttachments } from "./image-attachments";
 import { textareaKeys } from "./textarea-keys";
 import type { Theme } from "./doc-ask-panel";
 import { newTempNoteId, useTempNotes } from "./temp-notes";
-import { trackPending, usePendingPassages } from "./pending-passages";
+import { takeAnnouncedRequest, trackPending, usePendingPassages } from "./pending-passages";
 import { ASK_ACTIONS, caretToEnd, holdHighlight, keepSelectionOnPress, type PendingPainter, paintPending, paintTempNotes, type TempPainter, watchCtrlTab, watchSelection } from "./web";
 
 /**
@@ -385,8 +385,12 @@ export function SelectionComposer({
       input.current?.focus();
       return;
     }
+    takeAnnouncedRequest();
     const request = onAsk(mode, typedText, attachments.ids);
-    if (request && draft.pendingKey) trackPending(draft.pendingKey, { text: draft.text, hint: keptLength(draft.prefix) }, request);
+    const open = takeAnnouncedRequest();
+    if (request && draft.pendingKey) {
+      trackPending(draft.pendingKey, { text: draft.text, hint: keptLength(draft.prefix), ...(open ? { open } : {}) }, request);
+    }
     onClose(true);
   };
 

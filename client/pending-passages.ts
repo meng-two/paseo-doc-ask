@@ -10,6 +10,25 @@ export interface PendingPassage {
   text: string;
   /** Kept characters before the passage in the rendered view, to pick the right repeat. */
   hint: number;
+  /** Shows the request in the side panel, as a click on the passage does. */
+  open?: () => void;
+}
+
+/**
+ * The opener of the request that started last. A request announces itself as it starts, in the
+ * same call that asked, so the box that asked can take it right after and attach it to its passage.
+ */
+let lastOpener: (() => void) | null = null;
+
+export function announceRequest(open: () => void): void {
+  lastOpener = open;
+}
+
+/** The opener announced since the last take, if any. */
+export function takeAnnouncedRequest(): (() => void) | undefined {
+  const open = lastOpener ?? undefined;
+  lastOpener = null;
+  return open;
 }
 
 const NONE: PendingPassage[] = [];

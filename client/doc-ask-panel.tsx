@@ -12,6 +12,7 @@ import {
 import { copyText, Loading, Markdown, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { type MutableRefObject, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { startBookmark } from "./bookmark-mode";
+import { announceRequest } from "./pending-passages";
 import { followUpDirectivesEnabled, onChatSettingsChange, setFollowUpDirectives } from "./chat-toggle";
 import { type TextInput as NativeTextInput, Pressable, ScrollView, Text, View, type ViewStyle } from "react-native";
 import {
@@ -313,7 +314,17 @@ function DocAskViewer(props: PluginFilePanelProps) {
       setMessage({ kind: "pending", title, status: "AI에게 묻는 중…", answer: null, note, requestId });
       showSidePanel();
       // The answer shows while it is written, as long as this request owns the panel.
+      let draftSoFar: string | null = null;
+      let finished = false;
+      // Clicking the passage while it is answered takes the panel back for this request.
+      announceRequest(() => {
+        if (finished) return;
+        latestRequest.current = request;
+        setMessage({ kind: "pending", title, status: "AI에게 묻는 중…", answer: draftSoFar, note, requestId });
+        showSidePanel();
+      });
       const stopFollowing = followAnswer(requestId, (draft) => {
+        draftSoFar = draft;
         if (latestRequest.current !== request) return;
         setMessage((current) =>
           current?.kind === "pending" && current.title === title ? { ...current, answer: draft } : current,
@@ -352,6 +363,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
         report({ kind: "failed", title, status: `요청 실패: ${messageOf(cause)}`, answer: null, note });
         return;
       } finally {
+        finished = true;
         stopFollowing();
       }
 

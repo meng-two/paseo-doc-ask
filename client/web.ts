@@ -876,8 +876,9 @@ export function paintPending(container: unknown): PendingPainter {
   }
   const highlight = pendingHighlight;
   const root = container as DomElement;
-  let passages: readonly { text: string; hint: number }[] = [];
+  let passages: readonly { text: string; hint: number; open?: () => void }[] = [];
   let painted: DomRange[] = [];
+  let paintedOpen: ((() => void) | undefined)[] = [];
   let frame = 0;
   let observer: MutationObserver | null = null;
   const unpaint = () => {
@@ -887,9 +888,27 @@ export function paintPending(container: unknown): PendingPainter {
   const paint = () => {
     frame = 0;
     unpaint();
-    painted = passageRanges(root, passages).map((p) => p.range);
+    const found = passageRanges(root, passages);
+    painted = found.map((p) => p.range);
+    paintedOpen = found.map((p) => p.open);
     for (const range of painted) highlight.add(range);
   };
+  // A click on a passage still being answered shows its request in the side panel.
+  const click: DomListener = (event) => {
+    for (let i = 0; i < painted.length; i++) {
+      const open = paintedOpen[i];
+      if (!open) continue;
+      const rects = painted[i].getClientRects();
+      for (let j = 0; j < rects.length; j++) {
+        const r = rects[j];
+        if (event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom) {
+          open();
+          return;
+        }
+      }
+    }
+  };
+  root.addEventListener("click", click);
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(paint);
   };
@@ -911,6 +930,7 @@ export function paintPending(container: unknown): PendingPainter {
       observer?.disconnect();
       observer = null;
       if (frame) cancelAnimationFrame(frame);
+      root.removeEventListener("click", click);
       unpaint();
     },
   };
