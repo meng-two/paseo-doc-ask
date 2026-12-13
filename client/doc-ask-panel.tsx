@@ -28,6 +28,8 @@ import {
 import {
   annotate,
   appendToFootnote,
+  buildFootnote,
+  nextFootnoteLabel,
   commentPathOf,
   definesFootnote,
   directiveNumbers,
@@ -561,6 +563,68 @@ function DocAskViewer(props: PluginFilePanelProps) {
     },
     [toast, updateNotes],
   );
+  /**
+   * The reader's instruction on a passage of footnote `selection.label`, shown in the side panel.
+   * It is defined beside the other notes but marks nothing in the document; it goes out with a
+   * follow-up on that footnote. Returns an error message, or null when saved.
+   */
+  const addNoteComment = useCallback(
+    async (selection: NoteSelection, comment: string, { excluded, images }: { excluded: boolean; images: string[] }) => {
+      try {
+        const [latest, latestComments] = await Promise.all([file.readText(), loadComments()]);
+        const parent = notesRef.current.find((n) => n.label === selection.label);
+        if (!parent) return "이 각주를 찾지 못했습니다.";
+        const title = (parent.content.split("\n")[0] ?? "").replace(/\*\*/g, "").trim() || `각주 ${parent.number}`;
+        const id = nextFootnoteLabel(`${latest}\n${latestComments}`);
+        const plain = buildFootnote(id, "지시", selection.text, comment);
+        const definition =
+          setNoteMeta(plain, id, {
+            comment: true,
+            footnote: { label: selection.label, title, quote: selection.text },
+            ...startBookmark(file.path),
+            ...(excluded ? { excluded: true } : {}),
+            ...(images.length ? { images } : {}),
+          }) ?? plain;
+        const base = hasCommentFile ? latestComments.replace(/\s+$/, "") : "";
+        const comments = base === "" ? `${definition}\n` : `${base}\n\n${definition}\n`;
+        return await saveAnnotated(latest, latestComments, { doc: latest, comments });
+      } catch (cause) {
+        return `저장 실패: ${messageOf(cause)}`;
+      }
+    },
+    [file, hasCommentFile, loadComments, saveAnnotated],
+  );
+  const editNoteComment = useCallback(
+    (label: string, comment: string, { excluded, images }: { excluded: boolean; images: string[] }) =>
+      updateNotes([label], (text, id, meta) => {
+        const edited = replaceFootnoteBody(text, id, comment);
+        return edited === null ? null : setNoteMeta(edited, id, { ...meta, sent: false, excluded, images });
+      }),
+    [updateNotes],
+  );
+  const removeNoteComment = useCallback(
+    async (label: string) => {
+      try {
+        const latestComments = await loadComments();
+        const latest = await file.readText();
+        const removed = removeFootnote(latest, hasCommentFile ? latestComments : "", label);
+        if (!removed.found) return false;
+        if (removed.doc !== latest) {
+          await file.writeText(removed.doc);
+          show(removed.doc);
+        }
+        if (hasCommentFile && removed.comments !== latestComments) {
+          const { status } = await writeComments({ path: file.path, text: removed.comments, base: latestComments });
+          if (status === "conflict") return false;
+          setComments(removed.comments);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [file, hasCommentFile, loadComments, show, writeComments],
+  );
   const [memoLabel, setMemoLabel] = useState<string | null>(null);
   const [deleteLabel, setDeleteLabel] = useState<string | null>(null);
 
@@ -743,6 +807,13 @@ function DocAskViewer(props: PluginFilePanelProps) {
     toggleBookmark: (label) => void updateMeta(label, toggledBookmark),
     toggleExcluded: (label) => void updateMeta(label, (meta) => ({ ...meta, excluded: !meta.excluded })),
     toggleSent: (label) => void updateMeta(label, (meta) => ({ ...meta, sent: !meta.sent })),
+    addComment: addNoteComment,
+    editComment: editNoteComment,
+    commentText: (label) => {
+      const target = notesRef.current.find((n) => n.label === label);
+      return target ? commentBody(target) : "";
+    },
+    removeComment: removeNoteComment,
     editMemo: setMemoLabel,
     deleteNote: setDeleteLabel,
     openNote: jumpTo,
@@ -758,6 +829,12 @@ function DocAskViewer(props: PluginFilePanelProps) {
       toggleBookmark: (label) => actionsRef.current?.toggleBookmark(label),
       toggleExcluded: (label) => actionsRef.current?.toggleExcluded?.(label),
       toggleSent: (label) => actionsRef.current?.toggleSent?.(label),
+      addComment: (selection, comment, options) =>
+        actionsRef.current?.addComment?.(selection, comment, options) ?? Promise.resolve("연결되지 않았습니다."),
+      editComment: (label, comment, options) =>
+        actionsRef.current?.editComment?.(label, comment, options) ?? Promise.resolve("연결되지 않았습니다."),
+      commentText: (label) => actionsRef.current?.commentText?.(label) ?? "",
+      removeComment: (label) => actionsRef.current?.removeComment?.(label) ?? Promise.resolve(false),
       editMemo: (label) => actionsRef.current?.editMemo(label),
       deleteNote: (label) => actionsRef.current?.deleteNote(label),
       openNote: (label) => actionsRef.current?.openNote(label),
@@ -2207,7 +2284,7 @@ export function NoteDetail({
   );
   const footer = (
     <>
-      {showsNote && riding > 0 ? (
+      {showsNote && instructions ? (
         <Pressable
           onPress={() => setFollowUpDirectives(!includeOn)}
           accessibilityRole="switch"
