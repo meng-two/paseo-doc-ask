@@ -405,6 +405,12 @@ export function buildPrompt(
       "위 선택 부분을 시각 자료 중심으로 설명해 줘. 내용에 가장 알맞은 형식(표, mermaid, svg, html)으로 시각 자료를 반드시 하나 이상 넣고, 글은 자료를 읽는 데 필요한 만큼만 짧게 쓴다.",
     );
     if (question) parts.push("<request>", question, "</request>");
+  } else if (input.mode === "path") {
+    // 절대경로: only the absolute path of what the passage names.
+    parts.push(
+      "위 선택 부분이 가리키는 파일이나 폴더의 절대 경로를 찾아 출력해 줘. 작업 폴더와 파일 시스템을 실제로 확인해 존재하는 경로를 찾는다. 답은 경로만 코드 블록에 한 줄에 하나씩 쓰고, 후보가 여럿이거나 찾지 못했으면 그 사실만 짧게 덧붙인다.",
+    );
+    if (question) parts.push("<request>", question, "</request>");
   } else if (question) {
     // 설명 with text typed in the selection box: explain the way the reader asked.
     parts.push("위 선택 부분을 다음 요청에 맞게 설명해 줘.", "<request>", question, "</request>");

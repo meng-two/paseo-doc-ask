@@ -84,7 +84,7 @@ const TIMELINE_LOOKBACK = 500;
 /** How long footnote and answer changes settle before the turns are read again. */
 const AGES_DELAY_MS = 300;
 
-const MODE_LABEL: Record<AskMode, string> = { term: "설명", question: "질문", visual: "시각화" };
+const MODE_LABEL: Record<AskMode, string> = { term: "설명", question: "질문", visual: "시각화", path: "절대경로" };
 
 class ChatController {
   readonly owner = Symbol("doc-ask-chat");

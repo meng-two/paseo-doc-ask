@@ -6,7 +6,7 @@ import { imageIdsSchema } from "./images";
 export const EXPLAINER_LABEL = "paseo-doc-ask";
 
 /** `term` explains, `question` answers a question, `visual` explains through a visual aid. */
-export const askModeSchema = z.enum(["term", "question", "visual"]);
+export const askModeSchema = z.enum(["term", "question", "visual", "path"]);
 export type AskMode = z.infer<typeof askModeSchema>;
 
 /** Asks the workspace's resident explainer agent about a selected passage. */

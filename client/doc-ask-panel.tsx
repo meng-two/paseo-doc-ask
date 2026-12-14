@@ -121,7 +121,7 @@ interface AskRequest {
 /** What the selection box starts from to edit an instruction. */
 type CommentDraft = Pick<SelectionDraft, "initial" | "editLabel" | "excluded" | "images">;
 
-const MODE_LABEL: Record<AskMode, string> = { term: "설명", question: "질문", visual: "시각화" };
+const MODE_LABEL: Record<AskMode, string> = { term: "설명", question: "질문", visual: "시각화", path: "절대경로" };
 const TOOLTIP_WIDTH = 380;
 const TOOLTIP_MAX_HEIGHT = 300;
 /** How long leaving a footnote tooltip waits, in case the pointer only moved onto its button. */

@@ -9,14 +9,14 @@ import { textareaKeys } from "./textarea-keys";
 import type { Theme } from "./doc-ask-panel";
 import { newTempNoteId, useTempNotes } from "./temp-notes";
 import { takeAnnouncedRequest, trackPending, usePendingPassages } from "./pending-passages";
-import { ASK_ACTIONS, caretToEnd, holdHighlight, keepSelectionOnPress, type PendingPainter, paintPending, paintTempNotes, type TempPainter, watchCtrlTab, watchSelection } from "./web";
+import { caretToEnd, holdHighlight, keepSelectionOnPress, type PendingPainter, paintPending, paintTempNotes, type TempPainter, watchCtrlTab, watchSelection } from "./web";
 
 /**
  * The box that opens where a selection ends, shared by documents and agent answers: a focused
  * text field (Enter asks the typed text as a question or, when empty, asks for 설명; Ctrl+Enter
  * saves it as the reader's comment, even empty; Ctrl+C when empty copies the selection;
- * Shift+Enter breaks the line; Esc cancels) and icon buttons: 설명 and 시각화, which use the typed
- * text as the request when there is one, 질문, and saving the typed text as a comment.
+ * Shift+Enter breaks the line; Esc cancels) and icon buttons: 설명/질문 (routed by whether text is
+ * typed), 시각화 and 절대경로, which use the typed text as the request, and saving it as a comment.
  */
 
 /** Whether Shift was held for a press; only the web reports it. */
@@ -31,11 +31,12 @@ const MAX_INPUT_HEIGHT = 160;
 /** Top and bottom padding of the text field. */
 const INPUT_PADDING = 6;
 /** Tooltips of the box's buttons, with what the typed text does and the matching key. */
-const COMPOSER_TIPS: Record<AskMode, string> = {
-  term: "설명: 선택한 부분을 쉽게 설명. 입력한 내용은 요청사항으로 쓴다 (입력이 비었을 때 Enter)",
-  visual: "시각화: 표, 다이어그램, 그림으로 설명. 입력한 내용은 요청사항으로 쓴다",
-  question: "질문: 입력한 내용을 질문으로 보낸다 (입력이 있을 때 Enter)",
-};
+/** The box's ask buttons; "auto" asks a question when text is typed, else for 설명. */
+const COMPOSER_ACTIONS: readonly { mode: AskMode | "auto"; icon: string; tip: string }[] = [
+  { mode: "auto", icon: "Lightbulb", tip: "설명/질문: 입력이 있으면 질문으로, 비었으면 쉽게 설명 (Enter)" },
+  { mode: "visual", icon: "Shapes", tip: "시각화: 표, 다이어그램, 그림으로 설명. 입력한 내용은 요청사항으로 쓴다" },
+  { mode: "path", icon: "FolderSearch", tip: "절대경로: 선택한 부분이 가리키는 파일·폴더의 절대 경로를 출력. 입력한 내용은 요청사항으로 쓴다" },
+];
 
 /** Smallest size the box can be dragged to: the buttons and the hint still fit. */
 const MIN_WIDTH = 300;
@@ -486,7 +487,6 @@ export function SelectionComposer({
         textAlignVertical: "top" as const,
       },
       row: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6 },
-      hint: { flex: 1, textAlign: "right" as const, color: theme.colors.foregroundMuted, fontSize: 11 },
       gripArea: { position: "absolute" as const, right: 0, bottom: 0, width: 16, height: 16, cursor: "nwse-resize", userSelect: "none" } as unknown as ViewStyle,
       grip: {
         position: "absolute" as const,
@@ -539,17 +539,18 @@ export function SelectionComposer({
       />
       <ImageStrip images={attachments.images} theme={theme} onRemove={attachments.remove} />
       <View style={styles.row}>
-        {ASK_ACTIONS.map((action) => (
+        {COMPOSER_ACTIONS.map((action) => (
           <IconButton
             key={action.mode}
             icon={action.icon}
-            label={COMPOSER_TIPS[action.mode]}
+            label={action.tip}
             theme={theme}
             align="left"
             filled
-            onPress={() => ask(action.mode)}
+            onPress={() => ask(action.mode === "auto" ? (text.trim() ? "question" : "term") : action.mode)}
           />
         ))}
+        <View style={{ flex: 1 }} />
         {onComment && nextMessageToggle ? (
           <IconButton
             icon={excluded ? "Ban" : "Send"}
@@ -596,9 +597,6 @@ export function SelectionComposer({
             onPress={removeTemp}
           />
         ) : null}
-        <Text style={styles.hint} numberOfLines={1}>
-          {saving ? "저장 중…" : attachments.uploading ? "이미지 올리는 중…" : `Enter 질문(비면 설명)${onComment ? ` · Ctrl+Enter ${commentLabel}${draft.editLabel ? " 저장" : ""}` : ""}${hasToggle ? " · Ctrl+Tab 포함/제외" : ""} · Shift+Enter 줄바꿈 · Esc 취소`}
-        </Text>
       </View>
       <View accessibilityLabel="크기 조절" style={styles.gripArea} {...grip}>
         <View style={styles.grip} />
