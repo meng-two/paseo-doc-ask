@@ -335,16 +335,16 @@ test("markFollowUps links each follow-up to its passage in an earlier unit", asy
     "**설명: 멱등**\n\n답 4",
   ];
   const { units: marked, marks, links } = markFollowUps(units);
-  assert.equal(marked[0], `**설명: x**\n\n본문의 **${O}멱등성${C}** ${O}이야기${C}`);
+  assert.equal(marked[0], `**설명: x**\n\n본문의 **${O}멱등${C}성** ${O}이야기${C}`);
   assert.deepEqual(marks, [
-    { text: "멱등성", number: 1 },
+    { text: "멱등", number: 4 },
     { text: "이야기", number: 2 },
   ]);
-  assert.deepEqual(links.get(1), { quoted: true, shown: 1 });
+  // Of overlapping passages the shorter is marked; the longer is shown by it.
+  assert.deepEqual(links.get(1), { quoted: true, shown: 4 });
   assert.deepEqual(links.get(2), { quoted: false, shown: 2 });
   assert.equal(links.has(3), false);
-  // An overlapping passage is shown by the mark already there.
-  assert.deepEqual(links.get(4), { quoted: false, shown: 1 });
+  assert.deepEqual(links.get(4), { quoted: false, shown: 4 });
 });
 
 test("a question is kept whole in its title; a passage is cut", () => {

@@ -220,15 +220,20 @@ function placedNotes(text: string, key: string, notes: Footnote[]): { note: Foot
     .sort((a, b) => a.range.from - b.range.from || a.range.to - b.range.to || a.note.number - b.note.number);
 }
 
-/** The first of each run of overlapping passages, which alone can be highlighted. */
+/**
+ * The passages that can be highlighted, as highlights cannot overlap: shorter passages are
+ * chosen first (then earlier ones), so a short passage inside a longer one keeps its highlight.
+ */
 function firstOfOverlaps(placed: { note: Footnote; range: TextRange }[]): Set<Footnote> {
   const highlighted = new Set<Footnote>();
-  let end = -1;
-  for (const { note, range } of placed) {
-    if (range.from >= end) {
-      highlighted.add(note);
-      end = range.to;
-    }
+  const taken: TextRange[] = [];
+  const bySize = [...placed].sort(
+    (a, b) => a.range.to - a.range.from - (b.range.to - b.range.from) || a.range.from - b.range.from || a.note.number - b.note.number,
+  );
+  for (const { note, range } of bySize) {
+    if (taken.some((t) => t.from < range.to && t.to > range.from)) continue;
+    highlighted.add(note);
+    taken.push(range);
   }
   return highlighted;
 }

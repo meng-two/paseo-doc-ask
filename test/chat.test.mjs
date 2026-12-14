@@ -61,6 +61,16 @@ test("annotateChat keeps overlapping notes", () => {
   );
 });
 
+test("chatMarks highlights the shorter of overlapping passages", () => {
+  const text = "idp-back 환경변수 추가";
+  const at = text.indexOf("환경변수");
+  let comments = annotateChat("", text, "m", { from: 0, to: text.length }, "설명", text, "A").comments;
+  comments = annotateChat(comments, text, "m", { from: at, to: at + 4 }, "설명", "환경변수", "B").comments;
+  const { body, marks } = chatMarks(text, "m", chatNotes(comments));
+  assert.equal(body, "idp-back ⁣환경변수⁤ 추가¹");
+  assert.deepEqual(marks, [{ text: "환경변수", number: 2 }]);
+});
+
 test("bookmark and memo keep the anchor", () => {
   const { comments } = annotateChat("", "hello", "m", { from: 0, to: 5 }, "설명", "hello", "A");
   const marked = setNoteMeta(comments, "1", { ...chatNotes(comments)[0].meta, bookmark: true });

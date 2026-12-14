@@ -566,13 +566,16 @@ export function markFollowUps(units: readonly string[]): {
 
   const links = new Map<number, FollowUpLink>();
   const kept: typeof found = [];
-  for (const link of found) {
+  // Shorter passages are kept first, so one inside a longer passage keeps its own mark.
+  const bySize = [...found].sort((a, b) => a.range.to - a.range.from - (b.range.to - b.range.from));
+  for (const link of bySize) {
     const over = kept.find(
       (k) => k.source === link.source && k.range.from < link.range.to && k.range.to > link.range.from,
     );
     if (!over) kept.push(link);
     links.set(link.unit, { quoted: link.quoted, shown: (over ?? link).unit });
   }
+  kept.sort((a, b) => found.indexOf(a) - found.indexOf(b));
   const marked = [...units];
   for (const link of [...kept].reverse()) {
     const text = marked[link.source];
