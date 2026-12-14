@@ -67,7 +67,7 @@ const IDLE: AiPath = { status: "idle" };
 
 /** Whether `text` is an absolute path: a drive, a UNC share, or a Unix root. */
 function isAbsolutePath(text: string): boolean {
-  return /^([A-Za-z]:[\/]|\\|\/)/.test(text.trim());
+  return /^([A-Za-z]:[\\/]|\\\\|\/)/.test(text.trim());
 }
 
 /** `text` without a trailing line reference such as `:12`, `:12:3` or `#L4-L9`. */
