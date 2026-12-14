@@ -76,13 +76,10 @@ export function PathMenu({
   host,
   source,
   theme,
-  preferAbove = false,
 }: {
   host: RefObject<unknown>;
   source: PathMenuSource;
   theme: Theme;
-  /** Opens upward when it fits, as in a chat row, where rows drawn later cover what is below. */
-  preferAbove?: boolean;
 }) {
   const layer = useRef<View>(null);
   const menuRef = useRef<View>(null);
@@ -233,7 +230,7 @@ export function PathMenu({
     [theme],
   );
 
-  const position = target ? placement(target, preferAbove) : null;
+  const position = target ? placement(target) : null;
   const running = ai.status === "running";
   const path = ai.status === "done" ? ai.path : base.status === "found" ? base.path : null;
   const relative = path ? relativeTo(source.root, path) : null;
@@ -327,15 +324,11 @@ export function PathMenu({
 }
 
 /** Where the menu goes in its layer: at the point, kept inside the view, upward when it does not fit below. */
-function placement(target: PathMenuTarget, preferAbove: boolean): { left: number; top: number } {
+function placement(target: PathMenuTarget): { left: number; top: number } {
   const { box } = target;
   const left = Math.max(box.left, Math.min(target.left, box.right - MENU_WIDTH));
-  const roomBelow = box.bottom - target.top;
-  const roomAbove = target.top - box.top;
-  // Where neither side fits, as in a short chat row, the roomier side wins.
-  const below =
-    (!(preferAbove && roomAbove >= MENU_HEIGHT) && roomBelow >= MENU_HEIGHT) ||
-    (roomAbove < MENU_HEIGHT && roomBelow >= roomAbove);
-  const top = below ? target.top : Math.max(box.top, target.top - MENU_HEIGHT);
+  // Below the pointer; above it only when the view has no room below.
+  const below = box.bottom - target.top >= MENU_HEIGHT || target.top - box.top < MENU_HEIGHT;
+  const top = below ? target.top + 2 : target.top - MENU_HEIGHT;
   return { left, top };
 }

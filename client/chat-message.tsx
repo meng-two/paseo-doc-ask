@@ -253,7 +253,7 @@ export function ChatMessage({
           />
         ) : null}
       </View>
-      <PathMenu host={content} source={pathSource} theme={theme} preferAbove />
+      <PathMenu host={content} source={pathSource} theme={theme} />
       {/* The selection box takes over the passage; its tooltip would cover the box. */}
       {hover && hoveredNote && !draft ? (
         <FootnoteTooltip
