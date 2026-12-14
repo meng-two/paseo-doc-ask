@@ -2004,6 +2004,9 @@ export function watchDismiss(containers: readonly unknown[], onDismiss: () => vo
 /** What a right-click asked the path menu for: the text, the point, and the view's box. */
 export interface PathMenuTarget {
   text: string;
+  /** The text as shown on screen (a link's label), and the rendered text before it. */
+  shown: string;
+  prefix: string;
   x: number;
   y: number;
   /** Where the point is from the layer the menu is drawn in, and the view's box from it. */
@@ -2025,20 +2028,45 @@ export function watchPathMenu(container: unknown, layer: unknown, onTarget: (tar
   const menu: DomListener = (event) => {
     if (event.defaultPrevented || !root.contains(event.target)) return;
     let text = "";
+    let start: unknown = null;
     const selection = document.getSelection();
     if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
       const range = selection.getRangeAt(0);
-      if (root.contains(range.commonAncestorContainer)) text = range.toString().trim();
+      if (root.contains(range.commonAncestorContainer)) {
+        text = range.toString().trim();
+        start = range;
+      }
     }
     if (!text) {
       type Node = { closest?: (selector: string) => Node | null; textContent?: string | null };
       const code = (event.target as Node | null)?.closest?.("code");
-      if (code && !code.closest?.("pre") && root.contains(code)) text = code.textContent?.trim() ?? "";
+      if (code && !code.closest?.("pre") && root.contains(code)) {
+        text = code.textContent?.trim() ?? "";
+        start = code;
+      }
     }
     if (!text) return;
-    show(text, event);
+    show(text, text, start, event);
   };
-  const show = (text: string, event: { clientX: number; clientY: number; preventDefault: () => void }) => {
+  /** The rendered text of the view before `start`: a range's start, or an element. */
+  const prefixOf = (start: unknown): string => {
+    try {
+      const before = document.createRange();
+      before.selectNodeContents(root);
+      const range = start as DomRange;
+      if (typeof range?.startOffset === "number") before.setEnd(range.startContainer, range.startOffset);
+      else (before as DomRange & { setEndBefore(node: unknown): void }).setEndBefore(start);
+      return before.toString();
+    } catch {
+      return "";
+    }
+  };
+  const show = (
+    text: string,
+    shown: string,
+    start: unknown,
+    event: { clientX: number; clientY: number; preventDefault: () => void },
+  ) => {
     event.preventDefault();
     const origin = (layer as DomElement).getBoundingClientRect();
     // In a chat the menu may leave its row, but not the visible chat.
@@ -2046,6 +2074,8 @@ export function watchPathMenu(container: unknown, layer: unknown, onTarget: (tar
     const box = (bounds ?? root).getBoundingClientRect();
     onTarget({
       text,
+      shown,
+      prefix: prefixOf(start),
       x: event.clientX,
       y: event.clientY,
       left: event.clientX - origin.left,
@@ -2077,11 +2107,12 @@ export function watchPathMenu(container: unknown, layer: unknown, onTarget: (tar
     }
     // Hrefs Paseo rewrote into its own scheme name nothing; the label then names the file.
     if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(path) && !/^[A-Za-z]:[\\/]/.test(path)) path = "";
-    const text = path || anchor.textContent?.trim() || "";
+    const label = anchor.textContent?.trim() || "";
+    const text = path || label;
     if (!text) return;
     event.stopImmediatePropagation?.();
     event.stopPropagation?.();
-    show(text, event);
+    show(text, label || text, anchor, event);
   };
   document.addEventListener("contextmenu", link, true);
   return () => {

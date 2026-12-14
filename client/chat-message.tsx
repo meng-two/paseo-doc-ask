@@ -53,8 +53,8 @@ export function ChatMessage({
   const folderBases = useMemo(() => [cwd || root, root], [cwd, root]);
   useSystemLinkClicks(content, body, folderBases, root);
   const pathSource = useMemo(
-    () => ({ workspaceId: workspaceId ?? null, path: `agent:${agentId}`, document: text, bases: folderBases, root }),
-    [workspaceId, agentId, text, folderBases, root],
+    () => ({ workspaceId: workspaceId ?? null, path: `agent:${agentId}`, document: text, bases: folderBases, root, pendingKey: `agent:${agentId}|${key}` }),
+    [workspaceId, agentId, text, folderBases, root, key],
   );
   const decorations = useRef<PreviewDecorations | null>(null);
   const [question, setQuestion] = useState<MessageSelection | null>(null);

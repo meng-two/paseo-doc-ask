@@ -1173,7 +1173,7 @@ function PreviewView({
   const anchor = (): Anchor | null =>
     draft ? { view: "preview", text: draft.text, hint: keptLength(draft.prefix) } : null;
   const pathSource = useMemo(
-    () => ({ workspaceId, path: documentPath, document: body, bases: linkBases, root: linkBases.at(-1) ?? "" }),
+    () => ({ workspaceId, path: documentPath, document: body, bases: linkBases, root: linkBases.at(-1) ?? "", pendingKey: `doc:${documentPath}|` }),
     [workspaceId, documentPath, body, linkBases],
   );
 

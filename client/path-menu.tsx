@@ -1,6 +1,6 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { explainCancelRpc, explainRpc, explainToEnd, explainWaitRpc } from "../shared/explain";
 import {
@@ -14,6 +14,8 @@ import {
 import type { PressState } from "./controls";
 import type { Theme } from "./doc-ask-panel";
 import { newRequestId, pluginClient } from "./host";
+import { keptLength } from "../shared/markdown";
+import { trackPending } from "./pending-passages";
 import { type PathMenuTarget, swallowEscape, watchDismiss, watchPathMenu } from "./web";
 
 const MENU_WIDTH = 248;
@@ -32,7 +34,33 @@ export interface PathMenuSource {
   /** Folders a relative path is tried from, in order, then the workspace `root`. */
   bases: string[];
   root: string;
+  /** The view's key for passages pending an answer: a path search in progress shows there. */
+  pendingKey?: string;
 }
+
+/**
+ * Path searches by target, kept outside the menu: closing the menu leaves a search running, and
+ * right-clicking the same text again shows where it is.
+ */
+const searches = new Map<string, AiPath>();
+const searchListeners = new Set<() => void>();
+function setSearch(key: string, value: AiPath) {
+  if (value.status === "idle") searches.delete(key);
+  else searches.set(key, value);
+  for (const listener of searchListeners) listener();
+}
+function useSearch(key: string | null): AiPath {
+  return useSyncExternalStore(
+    (listener) => {
+      searchListeners.add(listener);
+      return () => {
+        searchListeners.delete(listener);
+      };
+    },
+    () => (key ? (searches.get(key) ?? IDLE) : IDLE),
+  );
+}
+const IDLE: AiPath = { status: "idle" };
 
 /** `text` without a trailing line reference such as `:12`, `:12:3` or `#L4-L9`. */
 function withoutLines(text: string): string {
@@ -68,23 +96,17 @@ export function PathMenu({
   const cancelExplain = useRpc(explainCancelRpc);
   const [target, setTarget] = useState<PathMenuTarget | null>(null);
   const [base, setBase] = useState<BasePath>({ status: "resolving" });
-  const [ai, setAi] = useState<AiPath>({ status: "idle" });
   const sourceRef = useRef(source);
   sourceRef.current = source;
-  const aiRef = useRef(ai);
-  aiRef.current = ai;
+  // The same text at the same place in the same view is the same target.
+  const searchKey = target ? `${source.pendingKey ?? source.path}|${keptLength(target.prefix)}|${target.shown}` : null;
+  const ai = useSearch(searchKey);
+  const setAi = (value: AiPath) => searchKey && setSearch(searchKey, value);
 
-  useEffect(() => watchPathMenu(host.current, layer.current, (next) => {
-    setTarget(next);
-    setAi({ status: "idle" });
-  }), [host]);
+  useEffect(() => watchPathMenu(host.current, layer.current, setTarget), [host]);
 
-  const close = useCallback(() => {
-    const running = aiRef.current;
-    if (running.status === "running") void cancelExplain({ requestId: running.requestId }).catch(() => {});
-    setTarget(null);
-    setAi({ status: "idle" });
-  }, [cancelExplain]);
+  // Closing leaves a running search going; it shows on its text until it ends.
+  const close = useCallback(() => setTarget(null), []);
 
   useEffect(() => {
     if (!target) return;
@@ -119,31 +141,52 @@ export function PathMenu({
     };
   }, [target, resolveFiles, findFolders]);
 
-  const askAi = async (text: string) => {
-    const { workspaceId, path, document } = sourceRef.current;
+  const askAi = (picked: PathMenuTarget) => {
+    const key = searchKey;
+    const { workspaceId, path, document, pendingKey } = sourceRef.current;
+    if (!key) return;
     if (!workspaceId) return toast.error("워크스페이스를 찾지 못했습니다.");
     const requestId = newRequestId();
-    setAi({ status: "running", requestId });
-    try {
-      const { answer } = await explainToEnd(startExplain, waitExplain, {
-        workspaceId,
-        path,
-        document,
-        selection: text,
-        mode: "path" as const,
-        requestId,
+    setSearch(key, { status: "running", requestId });
+    const current = () => {
+      const now = searches.get(key);
+      return now?.status === "running" && now.requestId === requestId;
+    };
+    const request = explainToEnd(startExplain, waitExplain, {
+      workspaceId,
+      path,
+      document,
+      selection: picked.text,
+      mode: "path" as const,
+      requestId,
+    }).then(
+      ({ answer }) => {
+        if (!current()) return;
+        const found = firstAbsolutePath(answer);
+        if (found) setSearch(key, { status: "done", path: found });
+        else {
+          setSearch(key, IDLE);
+          toast.error(`AI가 경로를 찾지 못했습니다: ${picked.shown}`);
+        }
+      },
+      (cause: unknown) => {
+        if (!current()) return;
+        setSearch(key, IDLE);
+        toast.error(`경로 요청 실패: ${cause instanceof Error ? cause.message : String(cause)}`);
+      },
+    );
+    // The text shows as pending while the search runs, stopped or not.
+    if (pendingKey) {
+      const stopped = new Promise<void>((resolve) => {
+        const check = () => {
+          if (!current()) {
+            searchListeners.delete(check);
+            resolve();
+          }
+        };
+        searchListeners.add(check);
       });
-      if (aiRef.current.status !== "running" || aiRef.current.requestId !== requestId) return;
-      const found = firstAbsolutePath(answer);
-      if (found) setAi({ status: "done", path: found });
-      else {
-        setAi({ status: "idle" });
-        toast.error("AI가 경로를 찾지 못했습니다.");
-      }
-    } catch (cause) {
-      if (aiRef.current.status !== "running" || aiRef.current.requestId !== requestId) return;
-      setAi({ status: "idle" });
-      toast.error(`경로 요청 실패: ${cause instanceof Error ? cause.message : String(cause)}`);
+      trackPending(pendingKey, { text: picked.shown, hint: keptLength(picked.prefix) }, Promise.race([request, stopped]));
     }
   };
 
@@ -251,11 +294,11 @@ export function PathMenu({
           {ai.status === "running"
             ? row("ai", "LoaderCircle", "경로 찾는 중… (눌러서 중단)", () => {
                 void cancelExplain({ requestId: ai.requestId }).catch(() => {});
-                setAi({ status: "idle" });
+                setAi(IDLE);
               })
             : ai.status === "done"
-              ? row("ai", "Eraser", "AI 경로 지우기", () => setAi({ status: "idle" }), { sub: ai.path })
-              : row("ai", "Sparkles", "AI에게 경로 요청", () => void askAi(target.text))}
+              ? row("ai", "Eraser", "AI 경로 지우기", () => setAi(IDLE), { sub: ai.path })
+              : row("ai", "Sparkles", "AI에게 경로 요청", () => askAi(target))}
           <View style={styles.separator} />
           {row("open", "File", "파일 열기", () => openInPaseo(false), { disabled: running || !path })}
           {row("beside", "Columns2", "옆에 열기", () => openInPaseo(true), { disabled: running || !path })}
