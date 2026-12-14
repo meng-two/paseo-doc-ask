@@ -151,7 +151,8 @@ export function PathMenu({
   const askAi = (picked: PathMenuTarget) => {
     const key = keyOf(picked);
     const { workspaceId, path, document, pendingKey } = sourceRef.current;
-    if (!key) return;
+    // Already searching this target: let that search go on.
+    if (searches.get(key)?.status === "running") return;
     if (!workspaceId) return toast.error("워크스페이스를 찾지 못했습니다.");
     const requestId = newRequestId();
     setSearch(key, { status: "running", requestId });
