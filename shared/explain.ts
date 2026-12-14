@@ -120,8 +120,8 @@ export const DEFAULT_EXPLAINER_PROVIDER = "claude";
 export const DEFAULT_EXPLAINER_MODEL = "claude-sonnet-5-5";
 export const DEFAULT_EXPLAINER_THINKING = "low";
 
-export const DEFAULT_PATH_PROVIDER = "claude";
-export const DEFAULT_PATH_MODEL = "claude-haiku-5-5";
+export const DEFAULT_PATH_PROVIDER = "antigravity";
+export const DEFAULT_PATH_MODEL = "gemini-4-hydrogen";
 export const DEFAULT_PATH_THINKING = "low";
 
 /** Host-wide model and effort used when creating explainer sessions. */
