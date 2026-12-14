@@ -99,11 +99,18 @@ export function PathMenu({
   const sourceRef = useRef(source);
   sourceRef.current = source;
   // The same text at the same place in the same view is the same target.
-  const searchKey = target ? `${source.pendingKey ?? source.path}|${keptLength(target.prefix)}|${target.shown}` : null;
+  const keyOf = (picked: PathMenuTarget) =>
+    `${sourceRef.current.pendingKey ?? sourceRef.current.path}|${keptLength(picked.prefix)}|${picked.shown}`;
+  const searchKey = target ? keyOf(target) : null;
   const ai = useSearch(searchKey);
   const setAi = (value: AiPath) => searchKey && setSearch(searchKey, value);
 
-  useEffect(() => watchPathMenu(host.current, layer.current, setTarget), [host]);
+  const askRef = useRef<(picked: PathMenuTarget) => void>(() => {});
+  // Alt+right-click starts the search on the spot, without the menu.
+  useEffect(
+    () => watchPathMenu(host.current, layer.current, (next) => (next.alt ? askRef.current(next) : setTarget(next))),
+    [host],
+  );
 
   // Closing leaves a running search going; it shows on its text until it ends.
   const close = useCallback(() => setTarget(null), []);
@@ -142,7 +149,7 @@ export function PathMenu({
   }, [target, resolveFiles, findFolders]);
 
   const askAi = (picked: PathMenuTarget) => {
-    const key = searchKey;
+    const key = keyOf(picked);
     const { workspaceId, path, document, pendingKey } = sourceRef.current;
     if (!key) return;
     if (!workspaceId) return toast.error("워크스페이스를 찾지 못했습니다.");
@@ -189,6 +196,8 @@ export function PathMenu({
       trackPending(pendingKey, { text: picked.shown, hint: keptLength(picked.prefix) }, Promise.race([request, stopped]));
     }
   };
+
+  askRef.current = askAi;
 
   const styles = useMemo(
     () => ({

@@ -2007,6 +2007,8 @@ export interface PathMenuTarget {
   /** The text as shown on screen (a link's label), and the rendered text before it. */
   shown: string;
   prefix: string;
+  /** Alt was held: start the AI path search instead of showing the menu. */
+  alt: boolean;
   x: number;
   y: number;
   /** Where the point is from the layer the menu is drawn in, and the view's box from it. */
@@ -2065,7 +2067,7 @@ export function watchPathMenu(container: unknown, layer: unknown, onTarget: (tar
     text: string,
     shown: string,
     start: unknown,
-    event: { clientX: number; clientY: number; preventDefault: () => void },
+    event: { clientX: number; clientY: number; altKey?: boolean; preventDefault: () => void },
   ) => {
     event.preventDefault();
     const origin = (layer as DomElement).getBoundingClientRect();
@@ -2076,6 +2078,7 @@ export function watchPathMenu(container: unknown, layer: unknown, onTarget: (tar
       text,
       shown,
       prefix: prefixOf(start),
+      alt: event.altKey === true,
       x: event.clientX,
       y: event.clientY,
       left: event.clientX - origin.left,
