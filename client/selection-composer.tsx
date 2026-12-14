@@ -421,6 +421,10 @@ export function SelectionComposer({
     } else if (key === "Escape") {
       event.preventDefault();
       onClose();
+    } else if (key === "Tab") {
+      // paseo-textarea indents; a Tab it leaves (Shift+Tab with no indent) must not move focus
+      // out of the box, which would close it.
+      event.preventDefault();
     }
   };
 
