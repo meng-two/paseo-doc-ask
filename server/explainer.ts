@@ -223,7 +223,8 @@ export async function withExplainer<T>(
   let keep = false;
   try {
     const result = await work(agentId);
-    keep = result.keep;
+    // A path search is one-off: its agent is archived after each request, never reused.
+    keep = role === "path" ? false : result.keep;
     return result.value;
   } finally {
     void pool.release(agentId, keep);
