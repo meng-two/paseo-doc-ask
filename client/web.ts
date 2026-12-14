@@ -349,18 +349,27 @@ export function decoratePreview(
     const rect = run.getBoundingClientRect();
     return within(rect, x, y) ? { number: fromSuperscript(text.slice(start, end)), rect } : null;
   };
-  /** The footnote under the point: a superscript first, else a linked highlight. */
+  /**
+   * The footnote under the point: a superscript first, else a linked highlight. Where highlights
+   * overlap, the shortest passage wins, so one inside a longer passage stays reachable.
+   */
   const footnoteAt = (x: number, y: number): { number: number; rect: DomRect } | null => {
     const exact = superscripts ? superscriptAt(x, y) : null;
     if (exact) return exact;
+    let best: { number: number; rect: DomRect; length: number } | null = null;
     for (const mark of painted) {
       if (mark.number === null) continue;
+      const length = mark.range.toString().length;
+      if (best && best.length <= length) continue;
       const rects = mark.hoverRange.getClientRects();
       for (let i = 0; i < rects.length; i++) {
-        if (within(rects[i], x, y) && !covered(mark.hoverRange, x, y)) return { number: mark.number, rect: rects[i] };
+        if (within(rects[i], x, y) && !covered(mark.hoverRange, x, y)) {
+          best = { number: mark.number, rect: rects[i], length };
+          break;
+        }
       }
     }
-    return null;
+    return best && { number: best.number, rect: best.rect };
   };
   /**
    * Whether something drawn over the text, such as the selection box, is what the point is on.
