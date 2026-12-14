@@ -15,7 +15,7 @@ import type { PressState } from "./controls";
 import type { Theme } from "./doc-ask-panel";
 import { newRequestId, pluginClient } from "./host";
 import { keptLength } from "../shared/markdown";
-import { passageCorners, type PathMenuTarget, swallowEscape, watchTextMoves, watchDismiss, watchPathMenu } from "./web";
+import { passageCorners, type PathMenuTarget, raiseAboveSiblings, swallowEscape, watchTextMoves, watchDismiss, watchPathMenu } from "./web";
 
 const MENU_WIDTH = 216;
 /** Rough height, to open upward when the menu would not fit below the point. */
@@ -64,6 +64,11 @@ function useSearch(key: string | null): AiPath {
   );
 }
 const IDLE: AiPath = { status: "idle" };
+
+/** Whether `text` is an absolute path: a drive, a UNC share, or a Unix root. */
+function isAbsolutePath(text: string): boolean {
+  return /^([A-Za-z]:[\/]|\\|\/)/.test(text.trim());
+}
 
 /** `text` without a trailing line reference such as `:12`, `:12:3` or `#L4-L9`. */
 function withoutLines(text: string): string {
@@ -119,11 +124,14 @@ export function PathMenu({
     if (!target) return;
     const stopDismiss = watchDismiss([menuRef.current], close);
     const stopEscape = swallowEscape(close);
+    // In a chat, the rows after this one would cover the menu.
+    const lower = raiseAboveSiblings(host.current);
     return () => {
       stopDismiss();
       stopEscape();
+      lower();
     };
-  }, [target, close]);
+  }, [target, close, host]);
 
   // The path the text names as written: a file first, else a folder.
   useEffect(() => {
@@ -150,6 +158,8 @@ export function PathMenu({
 
   const askAi = (picked: PathMenuTarget) => {
     const key = keyOf(picked);
+    // Alt+right-click on an absolute path: nothing to search for.
+    if (isAbsolutePath(withoutLines(picked.text))) return toast.show("이미 절대 경로입니다.");
     const { workspaceId, path, document, pendingKey } = sourceRef.current;
     // Already searching this target: let that search go on.
     if (searches.get(key)?.status === "running") return;
@@ -226,6 +236,8 @@ export function PathMenu({
   const running = ai.status === "running";
   const path = ai.status === "done" ? ai.path : base.status === "found" ? base.path : null;
   const relative = path ? relativeTo(source.root, path) : null;
+  // Text that already names an existing absolute path needs no search.
+  const certain = target !== null && base.status === "found" && isAbsolutePath(withoutLines(target.text));
 
   const act = (work: () => Promise<unknown> | unknown) => {
     close();
@@ -335,10 +347,16 @@ export function PathMenu({
               })
             : ai.status === "done"
               ? row("ai", "Eraser", "AI 경로 지우기", () => setAi(IDLE), { sub: ai.path })
-              : row("ai", "Sparkles", "AI에게 경로 요청", () => {
-                  askAi(target);
-                  close();
-                })}
+              : row(
+                  "ai",
+                  "Sparkles",
+                  "AI에게 경로 요청",
+                  () => {
+                    askAi(target);
+                    close();
+                  },
+                  certain ? { disabled: true, sub: "이미 절대 경로입니다" } : {},
+                )}
           <View style={styles.separator} />
           {row("open", "File", "파일 열기", () => openInPaseo(false), { disabled: running || !path })}
           {row("beside", "Columns2", "옆에 열기", () => openInPaseo(true), { disabled: running || !path })}
