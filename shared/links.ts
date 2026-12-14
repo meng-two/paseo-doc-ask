@@ -103,6 +103,48 @@ export const openInSystemRpc = defineRpc({
   output: z.object({ opened: z.boolean() }),
 });
 
+/** Shows an existing file or folder selected in Explorer or Finder (Linux: opens its folder). */
+export const revealInSystemRpc = defineRpc({
+  name: "doc-ask.reveal-in-system",
+  input: z.object({ path: z.string() }),
+  output: z.object({ opened: z.boolean() }),
+});
+
+/** Opens an existing file (or folder) with the system's default app for it. */
+export const openWithDefaultAppRpc = defineRpc({
+  name: "doc-ask.open-with-default-app",
+  input: z.object({ path: z.string() }),
+  output: z.object({ opened: z.boolean() }),
+});
+
+const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\|\/|~[\\/])/;
+
+/**
+ * The first absolute path in an answer: lines of its code blocks first, then any line. List
+ * marks, quotes and backticks around the path are dropped. Null when there is none.
+ */
+export function firstAbsolutePath(answer: string): string | null {
+  const lines = answer.split(/\r?\n/);
+  const inBlocks: string[] = [];
+  let open = false;
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      open = !open;
+      continue;
+    }
+    if (open) inBlocks.push(line);
+  }
+  for (const line of [...inBlocks, ...lines]) {
+    const cleaned = line
+      .trim()
+      .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+      .replace(/^[`'"]+|[`'"]+$/g, "")
+      .trim();
+    if (ABSOLUTE_PATH.test(cleaned)) return cleaned;
+  }
+  return null;
+}
+
 /**
  * Links and path-like code spans outside fenced code blocks that name local paths, not URLs.
  * Whether each exists, and is a folder, is up to the daemon.

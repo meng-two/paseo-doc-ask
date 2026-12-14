@@ -11,6 +11,7 @@ import { FootnoteTooltip, QuestionModal } from "./doc-ask-panel";
 import { SessionModelModal } from "./model-popover";
 import { focusComposer } from "./host";
 import { useSystemLinkClicks, useResolvedMarkdown } from "./links";
+import { PathMenu } from "./path-menu";
 import { SelectionComposer, useSelectionDraft } from "./selection-composer";
 import { agentModelOf, showAgentTab } from "./session";
 import {
@@ -51,6 +52,10 @@ export function ChatMessage({
   const content = useRef<View>(null);
   const folderBases = useMemo(() => [cwd || root, root], [cwd, root]);
   useSystemLinkClicks(content, body, folderBases, root);
+  const pathSource = useMemo(
+    () => ({ workspaceId: workspaceId ?? null, path: `agent:${agentId}`, document: text, bases: folderBases, root }),
+    [workspaceId, agentId, text, folderBases, root],
+  );
   const decorations = useRef<PreviewDecorations | null>(null);
   const [question, setQuestion] = useState<MessageSelection | null>(null);
   const tempTarget = useMemo(() => ({ file: `agent:${agentId}`, scope: key }), [agentId, key]);
@@ -248,6 +253,7 @@ export function ChatMessage({
           />
         ) : null}
       </View>
+      <PathMenu host={content} source={pathSource} theme={theme} preferAbove />
       {/* The selection box takes over the passage; its tooltip would cover the box. */}
       {hover && hoveredNote && !draft ? (
         <FootnoteTooltip

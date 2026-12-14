@@ -19,6 +19,7 @@ declare module "node:path" {
   export function join(...paths: string[]): string;
   export function resolve(...paths: string[]): string;
   export function extname(path: string): string;
+  export function dirname(path: string): string;
 }
 
 declare module "node:os" {
@@ -33,7 +34,7 @@ declare module "node:child_process" {
   export function spawn(
     command: string,
     args: string[],
-    options: { detached: boolean; stdio: "ignore" },
+    options: { detached: boolean; stdio: "ignore"; windowsVerbatimArguments?: boolean },
   ): { on(event: "error", listener: (error: unknown) => void): void; unref(): void };
 }
 

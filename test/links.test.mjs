@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { distinctPaths, extractLinkTokens, rewriteLinks } from "../shared/links.ts";
+import { distinctPaths, extractLinkTokens, firstAbsolutePath, rewriteLinks } from "../shared/links.ts";
 import { resolveLinks } from "../server/links.ts";
 
 const slash = (path) => path.split(String.fromCharCode(92)).join("/");
@@ -50,4 +50,10 @@ test("a name shared by several files opens the one whose folders match the writt
     { status: "found", path: `${root}/p/sub/a.md` },
     { status: "found", path: `${root}/q/a.md` },
   ]);
+});
+
+test("the first absolute path of a path answer comes from its code block", () => {
+  assert.equal(firstAbsolutePath("찾았다: /tmp/x\n```\nC:\\a b\\c.ts\n/d/e\n```"), "C:\\a b\\c.ts");
+  assert.equal(firstAbsolutePath("- `/home/u/a.md`"), "/home/u/a.md");
+  assert.equal(firstAbsolutePath("```text\nsrc/a.ts\n```\n못 찾았다."), null);
 });

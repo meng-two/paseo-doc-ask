@@ -31,6 +31,7 @@ interface DomEvent {
   altKey?: boolean;
   shiftKey?: boolean;
   isComposing?: boolean;
+  defaultPrevented?: boolean;
   preventDefault(): void;
   stopPropagation?(): void;
   stopImmediatePropagation?(): void;
@@ -1998,4 +1999,77 @@ export function watchDismiss(containers: readonly unknown[], onDismiss: () => vo
     document.removeEventListener("pointerdown", onDown, true);
     document.removeEventListener("keydown", onKey, true);
   };
+}
+
+/** What a right-click asked the path menu for: the text, the point, and the view's box. */
+export interface PathMenuTarget {
+  text: string;
+  x: number;
+  y: number;
+  /** Where the point is from the layer the menu is drawn in, and the view's box from it. */
+  left: number;
+  top: number;
+  box: { left: number; top: number; right: number; bottom: number };
+}
+
+/**
+ * Calls `onTarget` for a right-click inside `container` on a non-empty selection in it, or on an
+ * inline code span (not a code block), and keeps the page's menu shut for those; any other
+ * right-click keeps the native menu. Runs after the view's own handlers: a right-click they
+ * already handled, such as on a footnote, is left alone. Positions are relative to `layer`; the
+ * box is the container's, or in a chat the visible chat's.
+ */
+export function watchPathMenu(container: unknown, layer: unknown, onTarget: (target: PathMenuTarget) => void): () => void {
+  if (Platform.OS !== "web" || !container || !layer) return () => {};
+  const root = container as DomElement;
+  const menu: DomListener = (event) => {
+    if (event.defaultPrevented || !root.contains(event.target)) return;
+    let text = "";
+    const selection = document.getSelection();
+    if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0);
+      if (root.contains(range.commonAncestorContainer)) text = range.toString().trim();
+    }
+    if (!text) {
+      type Node = { closest?: (selector: string) => Node | null; textContent?: string | null };
+      const code = (event.target as Node | null)?.closest?.("code");
+      if (code && !code.closest?.("pre") && root.contains(code)) text = code.textContent?.trim() ?? "";
+    }
+    if (!text) return;
+    event.preventDefault();
+    const origin = (layer as DomElement).getBoundingClientRect();
+    // In a chat the menu may leave its row, but not the visible chat.
+    const bounds = (root as DomElement & { closest?: (selector: string) => DomElement | null }).closest?.(CHAT_VIEWPORT);
+    const box = (bounds ?? root).getBoundingClientRect();
+    onTarget({
+      text,
+      x: event.clientX,
+      y: event.clientY,
+      left: event.clientX - origin.left,
+      top: event.clientY - origin.top,
+      box: {
+        left: box.left - origin.left,
+        top: box.top - origin.top,
+        right: box.right - origin.left,
+        bottom: box.bottom - origin.top,
+      },
+    });
+  };
+  // On the document, so the view's own listeners on the container run first.
+  document.addEventListener("contextmenu", menu);
+  return () => document.removeEventListener("contextmenu", menu);
+}
+
+/** Closes on Escape before anything else sees the key, so it does not also stop an agent. */
+export function swallowEscape(onEscape: () => void): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const key: DomListener = (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopImmediatePropagation?.();
+    event.stopPropagation?.();
+    onEscape();
+  };
+  window.addEventListener("keydown", key, true);
+  return () => window.removeEventListener("keydown", key, true);
 }

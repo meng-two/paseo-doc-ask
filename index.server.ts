@@ -16,7 +16,7 @@ import {
 } from "./server/explainer";
 import { loadImage, saveImage } from "./server/image-store";
 import { readImage } from "./server/images";
-import { findFolders, openInSystem } from "./server/folders";
+import { findFolders, openInSystem, openWithDefaultApp, revealInSystem } from "./server/folders";
 import { resolveLinks } from "./server/links";
 import { permissionPrompts } from "./server/prompts";
 import { followAnswer } from "./server/stream";
@@ -42,7 +42,7 @@ import {
   resetRpc,
   sameModelConfig,
 } from "./shared/explain";
-import { findFoldersRpc, openInSystemRpc, resolveLinksRpc } from "./shared/links";
+import { findFoldersRpc, openInSystemRpc, openWithDefaultAppRpc, resolveLinksRpc, revealInSystemRpc } from "./shared/links";
 import { chatNotesReadRpc, chatNotesWriteRpc, chatSettings, directivesSearchRpc } from "./shared/chat";
 import { permissionPromptsStream, permissionRespondRpc } from "./shared/permission";
 import { tempNotesReadRpc, tempNotesWriteRpc } from "./shared/temp-notes";
@@ -118,6 +118,8 @@ export default function contribute(server: PluginServerContext) {
   server.handle(resolveLinksRpc, resolveLinks);
   server.handle(findFoldersRpc, findFolders);
   server.handle(openInSystemRpc, openInSystem);
+  server.handle(revealInSystemRpc, revealInSystem);
+  server.handle(openWithDefaultAppRpc, openWithDefaultApp);
   server.handle(chatNotesReadRpc, readChatNotes);
   server.handle(chatNotesWriteRpc, writeChatNotes);
   server.handle(directivesSearchRpc, () => ({ items: [] }));

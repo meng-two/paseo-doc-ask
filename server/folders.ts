@@ -1,9 +1,15 @@
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { RpcInput } from "@getpaseo/plugin";
-import { type findFoldersRpc, type openInSystemRpc, SYSTEM_OPENED_FILE } from "../shared/links";
+import {
+  type findFoldersRpc,
+  type openInSystemRpc,
+  type openWithDefaultAppRpc,
+  type revealInSystemRpc,
+  SYSTEM_OPENED_FILE,
+} from "../shared/links";
 
 /** For each path, the first folder it names: as written, from each base, then under the root. */
 export async function findFolders({ bases, root, paths }: RpcInput<typeof findFoldersRpc>) {
@@ -41,6 +47,48 @@ export async function openInSystem({ path }: RpcInput<typeof openInSystemRpc>) {
   child.on("error", () => {});
   child.unref();
   return { opened: true };
+}
+
+/** Shows an existing file or folder selected in the file manager; Linux opens its folder. */
+export async function revealInSystem({ path: written }: RpcInput<typeof revealInSystemRpc>) {
+  const path = expandHome(written);
+  if (!isAbsolute(path) || /"/.test(path) || !(await exists(path))) return { opened: false };
+  const full = resolve(path);
+  if (process.platform === "win32") {
+    // Verbatim, so the quotes reach Explorer as written: it needs `/select,"C:\a b"` for spaces.
+    launch("explorer.exe", [`/select,"${full}"`], true);
+  } else if (process.platform === "darwin") {
+    launch("open", ["-R", full]);
+  } else {
+    launch("xdg-open", [dirname(full)]);
+  }
+  return { opened: true };
+}
+
+/** Opens an existing file or folder with the system's default app for it. */
+export async function openWithDefaultApp({ path: written }: RpcInput<typeof openWithDefaultAppRpc>) {
+  const path = expandHome(written);
+  // `%` would expand inside cmd's quotes.
+  if (!isAbsolute(path) || /["%]/.test(path) || !(await exists(path))) return { opened: false };
+  const full = resolve(path);
+  if (process.platform === "win32") launch("cmd.exe", ["/d", "/c", "start", '""', `"${full}"`], true);
+  else launch(process.platform === "darwin" ? "open" : "xdg-open", [full]);
+  return { opened: true };
+}
+
+function launch(command: string, args: string[], verbatim = false): void {
+  const child = spawn(command, args, { detached: true, stdio: "ignore", windowsVerbatimArguments: verbatim });
+  child.on("error", () => {});
+  child.unref();
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** `path` with a leading `~` turned into the home folder. */

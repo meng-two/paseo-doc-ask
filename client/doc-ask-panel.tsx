@@ -86,6 +86,7 @@ import {
   refreshNotes,
   withdrawNotes,
 } from "./notes-store";
+import { PathMenu } from "./path-menu";
 import { useSystemLinkClicks, useLinkedMarkdown } from "./links";
 
 export type Theme = PluginFilePanelProps["theme"];
@@ -1171,6 +1172,10 @@ function PreviewView({
   );
   const anchor = (): Anchor | null =>
     draft ? { view: "preview", text: draft.text, hint: keptLength(draft.prefix) } : null;
+  const pathSource = useMemo(
+    () => ({ workspaceId, path: documentPath, document: body, bases: linkBases, root: linkBases.at(-1) ?? "" }),
+    [workspaceId, documentPath, body, linkBases],
+  );
 
   return (
     // Scrolling moves the text away from a tooltip anchored to it.
@@ -1232,6 +1237,7 @@ function PreviewView({
             }}
           />
         </View>
+        <PathMenu host={content} source={pathSource} theme={theme} />
       </View>
     </ScrollView>
   );
