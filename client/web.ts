@@ -213,7 +213,8 @@ function sharedHighlight(name: SharedHighlightName): SharedHighlight | null {
 export function decoratePreview(
   container: unknown,
   overlay: unknown,
-  onHover: (hover: FootnoteHover | null) => void,
+  /** `immediate`: Escape closed the tooltip, so it closes now, even under the pointer. */
+  onHover: (hover: FootnoteHover | null, immediate?: boolean) => void,
   onOpen: (number: number, point: { x: number; y: number }) => void,
   superscripts = true,
   /** A right-click on a footnote; true when it was handled, so the page's menu stays shut. */
@@ -307,12 +308,27 @@ export function decoratePreview(
   // Keyed by footnote only: moving between a highlight, its other lines and its superscript keeps
   // the tooltip where it first opened.
   let last: number | null = null;
+  // After Escape closes a tooltip, its footnote opens none until the pointer leaves its passage.
+  let dismissed: number | null = null;
   const report = (hover: FootnoteHover | null) => {
     const key = hover ? hover.number : null;
+    if (key !== dismissed) dismissed = null;
+    if (dismissed !== null) return;
     if (key === last) return;
     last = key;
     onHover(hover);
   };
+  // Escape on an open tooltip closes it at once and is swallowed, so it does not stop the agent.
+  const escape: DomListener = (event) => {
+    if (event.key !== "Escape" || last === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation?.();
+    event.stopPropagation?.();
+    dismissed = last;
+    last = null;
+    onHover(null, true);
+  };
+  window.addEventListener("keydown", escape, true);
   const within = (rect: DomRect, x: number, y: number) =>
     x >= rect.left - HOVER_SLACK &&
     x <= rect.right + HOVER_SLACK &&
@@ -440,6 +456,7 @@ export function decoratePreview(
       root.removeEventListener("mouseleave", leave);
       root.removeEventListener("click", click);
       root.removeEventListener("contextmenu", menu);
+      window.removeEventListener("keydown", escape, true);
       unpaint();
       unflash();
       if (flashTimer) clearTimeout(flashTimer);

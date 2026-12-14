@@ -60,9 +60,10 @@ export function ChatMessage({
   const [hover, setHover] = useState<FootnoteHover | null>(null);
   const overTip = useRef(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const onHover = useCallback((next: FootnoteHover | null) => {
+  const onHover = useCallback((next: FootnoteHover | null, immediate?: boolean) => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
     if (next) setHover(next);
+    else if (immediate) setHover(null);
     else {
       hideTimer.current = setTimeout(() => {
         if (!overTip.current) setHover(null);

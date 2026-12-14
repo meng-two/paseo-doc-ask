@@ -745,9 +745,10 @@ function DocAskViewer(props: PluginFilePanelProps) {
   const [hover, setHover] = useState<FootnoteHover | null>(null);
   const overTip = useRef(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const onHover = useCallback((next: FootnoteHover | null) => {
+  const onHover = useCallback((next: FootnoteHover | null, immediate?: boolean) => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
     if (next) setHover(next);
+    else if (immediate) setHover(null);
     else {
       hideTimer.current = setTimeout(() => {
         if (!overTip.current) setHover(null);
@@ -1941,9 +1942,10 @@ export function NoteDetail({
   const overTip = useRef(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The tooltip stays open briefly after the pointer leaves the passage so the pointer can reach it.
-  const onHover = useCallback((next: FootnoteHover | null) => {
+  const onHover = useCallback((next: FootnoteHover | null, immediate?: boolean) => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
     if (next) setHover(next);
+    else if (immediate) setHover(null);
     else {
       hideTimer.current = setTimeout(() => {
         if (!overTip.current) setHover(null);
