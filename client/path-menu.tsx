@@ -335,7 +335,10 @@ export function PathMenu({
               })
             : ai.status === "done"
               ? row("ai", "Eraser", "AI 경로 지우기", () => setAi(IDLE), { sub: ai.path })
-              : row("ai", "Sparkles", "AI에게 경로 요청", () => askAi(target))}
+              : row("ai", "Sparkles", "AI에게 경로 요청", () => {
+                  askAi(target);
+                  close();
+                })}
           <View style={styles.separator} />
           {row("open", "File", "파일 열기", () => openInPaseo(false), { disabled: running || !path })}
           {row("beside", "Columns2", "옆에 열기", () => openInPaseo(true), { disabled: running || !path })}
