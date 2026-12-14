@@ -2036,6 +2036,9 @@ export function watchPathMenu(container: unknown, layer: unknown, onTarget: (tar
       if (code && !code.closest?.("pre") && root.contains(code)) text = code.textContent?.trim() ?? "";
     }
     if (!text) return;
+    show(text, event);
+  };
+  const show = (text: string, event: { clientX: number; clientY: number; preventDefault: () => void }) => {
     event.preventDefault();
     const origin = (layer as DomElement).getBoundingClientRect();
     // In a chat the menu may leave its row, but not the visible chat.
@@ -2057,7 +2060,34 @@ export function watchPathMenu(container: unknown, layer: unknown, onTarget: (tar
   };
   // On the document, so the view's own listeners on the container run first.
   document.addEventListener("contextmenu", menu);
-  return () => document.removeEventListener("contextmenu", menu);
+  // A file link: Paseo's own link menu would take it first, so it is caught before it, in
+  // capture. Web links keep Paseo's menu.
+  type Linked = { closest?: (selector: string) => Linked | null; getAttribute?: (name: string) => string | null; textContent?: string | null };
+  const link: DomListener = (event) => {
+    if (!root.contains(event.target)) return;
+    const anchor = (event.target as Linked | null)?.closest?.("a[href]");
+    if (!anchor || !root.contains(anchor)) return;
+    const href = anchor.getAttribute?.("href") ?? "";
+    if (/^(https?|mailto):/i.test(href)) return;
+    let path = "";
+    try {
+      path = decodeURIComponent(href.replace(/^file:\/\/\/?/i, "")).replace(/[#?].*$/, "");
+    } catch {
+      path = "";
+    }
+    // Hrefs Paseo rewrote into its own scheme name nothing; the label then names the file.
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(path) && !/^[A-Za-z]:[\\/]/.test(path)) path = "";
+    const text = path || anchor.textContent?.trim() || "";
+    if (!text) return;
+    event.stopImmediatePropagation?.();
+    event.stopPropagation?.();
+    show(text, event);
+  };
+  document.addEventListener("contextmenu", link, true);
+  return () => {
+    document.removeEventListener("contextmenu", menu);
+    document.removeEventListener("contextmenu", link, true);
+  };
 }
 
 /** Closes on Escape before anything else sees the key, so it does not also stop an agent. */
