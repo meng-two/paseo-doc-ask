@@ -2158,15 +2158,28 @@ export function watchPathMenu(container: unknown, layer: unknown, onTarget: (tar
   };
 }
 
-/** Moves `element` to the end of the page's body; the returned function puts it back where it was. */
+/**
+ * Moves `element` to the end of the app's root element (the body's child holding it), above
+ * every row and outside any clipping parent, yet still inside React's root so its presses work.
+ * The returned function puts it back where it was.
+ */
 export function hoistToBody(element: unknown): () => void {
   if (Platform.OS !== "web" || !element) return () => {};
-  type Movable = { parentNode: { insertBefore(node: unknown, before: unknown): void } | null; nextSibling: unknown };
+  type Movable = {
+    parentNode: Movable | null;
+    nextSibling: unknown;
+    insertBefore(node: unknown, before: unknown): void;
+    appendChild(node: unknown): void;
+  };
   const node = element as Movable;
   const parent = node.parentNode;
   const next = node.nextSibling;
   if (!parent) return () => {};
-  (document as unknown as { body: { appendChild(node: unknown): void } }).body.appendChild(element);
+  const body = (document as unknown as { body: Movable }).body;
+  let root: Movable = parent;
+  while (root.parentNode && root.parentNode !== body) root = root.parentNode;
+  if (root.parentNode !== body) return () => {};
+  root.appendChild(element);
   return () => parent.insertBefore(element, next);
 }
 
