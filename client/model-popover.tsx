@@ -6,8 +6,10 @@ import { Pressable, Text, View } from "react-native";
 import {
   defaultModelConfig,
   type ExplainerModelConfig,
+  type ExplainerRole,
   modelSettings,
   resetAllRpc,
+  roleModelSettings,
   sameModelConfig,
   type SessionModelConfig,
   sessionModelSettings,
@@ -420,7 +422,29 @@ function ModelChooser({
   );
 }
 
-/** Inline header popover for choosing the explainer provider, model, and effort from Paseo's catalog. */
+/** The roles whose model the popover sets, in tab order; each keeps its own settings entry. */
+const MODEL_ROLES: Array<{
+  role: ExplainerRole;
+  label: string;
+  savedMessage: string;
+  /** Saving a change retires the role's idle sessions; this says so before saving. */
+  changeNote: string;
+}> = [
+  {
+    role: "explain",
+    label: "해설 모델",
+    savedMessage: "해설 모델을 변경했습니다. 다음 질문부터 새 세션으로 시작합니다.",
+    changeNote: "저장하면 기존 유휴 해설 세션을 정리하고 다음 질문부터 새 모델·Effort로 시작합니다.",
+  },
+  {
+    role: "path",
+    label: "파일 경로 탐색 모델",
+    savedMessage: "파일 경로 탐색 모델을 변경했습니다. 다음 경로 요청부터 적용됩니다.",
+    changeNote: "저장하면 다음 경로 요청부터 새 모델·Effort로 찾습니다.",
+  },
+];
+
+/** Inline header popover for choosing each role's provider, model, and effort from Paseo's catalog. */
 export function ModelPopover({
   open,
   workspaceId,
@@ -436,62 +460,16 @@ export function ModelPopover({
   rightOffset: number;
   triggerRef: RefObject<View | null>;
   onClose: () => void;
-  /** More settings shown under the model, such as the prompt sent with every question. */
+  /** More settings shown under the explainer model, such as the prompt sent with every question. */
   extra?: ReactNode;
 }) {
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const settings = useSettings(modelSettings);
-  const resetAll = useRpc(resetAllRpc);
-
   const popoverRef = useRef<View>(null);
-  const [draft, setDraft] = useState<ExplainerModelConfig>({ provider: "", model: "", thinkingOptionId: null });
-  const revision = useRef<string | null>(null);
+  const [role, setRole] = useState<ExplainerRole>("explain");
 
   useEffect(() => {
     if (!open) return;
     return watchDismiss([popoverRef.current, triggerRef.current], onClose);
   }, [open, onClose, triggerRef]);
-
-  const ready = settings.status === "ready";
-  useEffect(() => {
-    if (open && settings.status === "ready") {
-      setDraft({
-        provider: settings.values.provider,
-        model: settings.values.model,
-        thinkingOptionId: settings.values.thinkingOptionId ?? null,
-      });
-      revision.current = settings.revision;
-    }
-    // Seed once per opening; later background updates must not overwrite the user's draft choice.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, ready]);
-
-  const savedBefore = ready ? settings.values : defaultModelConfig();
-  const changed = !sameModelConfig(savedBefore, draft);
-  const canSave =
-    ready && Boolean(revision.current) && !settings.saving && draft.provider.trim() !== "" && draft.model.trim() !== "";
-
-  const save = async () => {
-    if (!canSave || !revision.current) return;
-    const ok = await settings.save(draft, revision.current);
-    if (!ok) return;
-    if (changed) {
-      try {
-        await resetAll({});
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["doc-ask", "workspace-sessions"] }),
-          queryClient.invalidateQueries({ queryKey: ["doc-ask", "sessions"] }),
-        ]);
-        toast.show("해설 모델을 변경했습니다. 다음 질문부터 새 세션으로 시작합니다.", { variant: "success" });
-      } catch (cause) {
-        toast.error(
-          `설정은 저장했으나 기존 세션을 정리하지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`,
-        );
-      }
-    }
-    onClose();
-  };
 
   const styles = useMemo(
     () => ({
@@ -522,13 +500,133 @@ export function ModelPopover({
       header: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
-        justifyContent: "space-between" as const,
-        paddingHorizontal: 10,
-        paddingVertical: 8,
+        gap: 4,
+        paddingHorizontal: 6,
+        paddingVertical: 6,
         borderBottomWidth: 1,
         borderBottomColor: theme.colors.border,
       },
-      headerTitle: { color: theme.colors.foreground, fontSize: 12, fontWeight: "600" as const },
+      tab: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+    }),
+    [theme, rightOffset],
+  );
+
+  if (!open) return null;
+  const current = MODEL_ROLES.find((entry) => entry.role === role) ?? MODEL_ROLES[0]!;
+
+  return (
+    <>
+      <Pressable accessibilityLabel="모델 설정 닫기" onPress={onClose} style={styles.backdrop} />
+      <View ref={popoverRef} style={styles.popover}>
+        <View style={styles.header} accessibilityRole="tablist">
+          {MODEL_ROLES.map((entry) => {
+            const selected = entry.role === role;
+            return (
+              <Pressable
+                key={entry.role}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => setRole(entry.role)}
+                style={({ hovered }: PressState) => [
+                  styles.tab,
+                  { backgroundColor: selected ? theme.colors.surface0 : hovered ? theme.colors.surface1 : "transparent" },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: selected ? "600" : "400",
+                    color: selected ? theme.colors.foreground : theme.colors.foregroundMuted,
+                  }}
+                >
+                  {entry.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <RoleModelForm
+          key={current.role}
+          {...current}
+          workspaceId={workspaceId}
+          theme={theme}
+          onClose={onClose}
+          extra={current.role === "explain" ? extra : undefined}
+        />
+      </View>
+    </>
+  );
+}
+
+/** One role's model choice with its own draft and save button. */
+function RoleModelForm({
+  role,
+  savedMessage,
+  changeNote,
+  workspaceId,
+  theme,
+  onClose,
+  extra,
+}: (typeof MODEL_ROLES)[number] & {
+  workspaceId: string;
+  theme: Theme;
+  onClose: () => void;
+  extra?: ReactNode;
+}) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const settings = useSettings(roleModelSettings[role]);
+  const resetAll = useRpc(resetAllRpc);
+  const [draft, setDraft] = useState<ExplainerModelConfig>({ provider: "", model: "", thinkingOptionId: null });
+  const revision = useRef<string | null>(null);
+
+  const ready = settings.status === "ready";
+  useEffect(() => {
+    if (settings.status === "ready") {
+      setDraft({
+        provider: settings.values.provider,
+        model: settings.values.model,
+        thinkingOptionId: settings.values.thinkingOptionId ?? null,
+      });
+      revision.current = settings.revision;
+    }
+    // Seed once per mount (opening or tab switch); later background updates must not overwrite the draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  const savedBefore = ready ? settings.values : defaultModelConfig(role);
+  const changed = !sameModelConfig(savedBefore, draft);
+  const canSave =
+    ready && Boolean(revision.current) && !settings.saving && draft.provider.trim() !== "" && draft.model.trim() !== "";
+
+  const save = async () => {
+    if (!canSave || !revision.current) return;
+    const ok = await settings.save(draft, revision.current);
+    if (!ok) return;
+    if (changed) {
+      if (role !== "explain") {
+        // The server retires this role's pool when its setting changes.
+        toast.show(savedMessage, { variant: "success" });
+      } else {
+        try {
+          await resetAll({});
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["doc-ask", "workspace-sessions"] }),
+            queryClient.invalidateQueries({ queryKey: ["doc-ask", "sessions"] }),
+          ]);
+          toast.show(savedMessage, { variant: "success" });
+        } catch (cause) {
+          toast.error(
+            `설정은 저장했으나 기존 세션을 정리하지 못했습니다: ${cause instanceof Error ? cause.message : String(cause)}`,
+          );
+        }
+      }
+    }
+    onClose();
+  };
+
+  const styles = useMemo(
+    () => ({
       body: { padding: 10, gap: 10 },
       muted: { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 },
       danger: { color: theme.colors.statusDanger, fontSize: 12 },
@@ -552,41 +650,31 @@ export function ModelPopover({
       },
       primaryLabel: { color: theme.colors.accentForeground, fontSize: 12, fontWeight: "500" as const },
     }),
-    [theme, rightOffset, canSave],
+    [theme, canSave],
   );
-
-  if (!open) return null;
 
   return (
     <>
-      <Pressable accessibilityLabel="모델 설정 닫기" onPress={onClose} style={styles.backdrop} />
-      <View ref={popoverRef} style={styles.popover}>
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>해설 모델 설정</Text>
-        </View>
-        <View style={styles.body}>
-          {!ready ? (
-            <Text style={styles.muted}>
-              {settings.status === "loading" ? "설정을 불러오는 중…" : `설정을 읽지 못했습니다: ${settings.error}`}
-            </Text>
-          ) : null}
+      <View style={styles.body}>
+        {!ready ? (
+          <Text style={styles.muted}>
+            {settings.status === "loading" ? "설정을 불러오는 중…" : `설정을 읽지 못했습니다: ${settings.error}`}
+          </Text>
+        ) : null}
 
-          <ModelChooser enabled={open} workspaceId={workspaceId} theme={theme} value={draft} onChange={setDraft} />
-          {extra}
+        <ModelChooser enabled workspaceId={workspaceId} theme={theme} value={draft} onChange={setDraft} />
+        {extra}
 
-          {changed ? (
-            <Text style={styles.muted}>저장하면 기존 유휴 해설 세션을 정리하고 다음 질문부터 새 모델·Effort로 시작합니다.</Text>
-          ) : null}
-          {settings.saveError ? <Text style={styles.danger}>저장 실패: {settings.saveError}</Text> : null}
-        </View>
-        <View style={styles.footer}>
-          <Pressable accessibilityRole="button" onPress={onClose}>
-            <Text style={styles.secondary}>취소</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={!canSave} onPress={() => void save()} style={styles.primary}>
-            <Text style={styles.primaryLabel}>{settings.saving ? "저장 중…" : "저장"}</Text>
-          </Pressable>
-        </View>
+        {changed ? <Text style={styles.muted}>{changeNote}</Text> : null}
+        {settings.saveError ? <Text style={styles.danger}>저장 실패: {settings.saveError}</Text> : null}
+      </View>
+      <View style={styles.footer}>
+        <Pressable accessibilityRole="button" onPress={onClose}>
+          <Text style={styles.secondary}>취소</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" disabled={!canSave} onPress={() => void save()} style={styles.primary}>
+          <Text style={styles.primaryLabel}>{settings.saving ? "저장 중…" : "저장"}</Text>
+        </Pressable>
       </View>
     </>
   );

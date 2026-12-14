@@ -3,8 +3,10 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import {
   defaultModelConfig,
   EXPLAINER_LABEL as LABEL,
+  type ExplainerRole,
   type ExplainerModelConfig,
   matchesAgentModel,
+  PATH_EXPLAINER_LABEL,
   providerModelId,
   type explainRpc,
   type resetAllRpc,
@@ -56,37 +58,53 @@ const SYSTEM_PROMPT = [
 
 /** The document text each agent has already seen, by agent ID and path. */
 const seenDocs = new Map<string, Map<string, string>>();
-/** Per-workspace explainer pools: questions asked together each get their own agent. */
+const ROLES: ExplainerRole[] = ["explain", "path"];
+/** The label key each role's agents carry; its value is the workspace they serve. */
+const ROLE_LABELS: Record<ExplainerRole, string> = { explain: LABEL, path: PATH_EXPLAINER_LABEL };
+const ROLE_TITLES: Record<ExplainerRole, string> = { explain: "문서 해설", path: "경로 탐색" };
+
+/** Explainer pools by role and workspace: questions asked together each get their own agent. */
 const pools = new Map<string, AgentPool>();
-/** The model config each workspace's pool was built or reconciled for. */
+/** The model config each pool was built or reconciled for, by the same key. */
 const poolConfigs = new Map<string, ExplainerModelConfig>();
 
-let readModelConfig: () => Promise<ExplainerModelConfig> = async () => defaultModelConfig();
-
-/** Supplies the host-wide model and effort configuration for new explainer sessions. */
-export function setModelConfigReader(reader: () => Promise<ExplainerModelConfig>): void {
-  readModelConfig = reader;
+function poolKey(role: ExplainerRole, workspaceId: string): string {
+  return `${role}\n${workspaceId}`;
 }
 
-/** Retires every workspace pool already loaded in memory. */
-export async function retireInMemoryPools(): Promise<number> {
-  poolConfigs.clear();
-  const counts = await Promise.all([...pools.values()].map((pool) => pool.retireAll()));
+const modelReaders: Record<ExplainerRole, () => Promise<ExplainerModelConfig>> = {
+  explain: async () => defaultModelConfig(),
+  path: async () => defaultModelConfig("path"),
+};
+
+/** Supplies the host-wide model and effort configuration for new sessions of `role`. */
+export function setModelConfigReader(reader: () => Promise<ExplainerModelConfig>, role: ExplainerRole = "explain"): void {
+  modelReaders[role] = reader;
+}
+
+/** Retires every pool of `role` (all roles when omitted) already loaded in memory. */
+export async function retireInMemoryPools(role?: ExplainerRole): Promise<number> {
+  const chosen = [...pools.entries()].filter(([key]) => !role || key.startsWith(`${role}\n`));
+  for (const [key] of chosen) poolConfigs.delete(key);
+  const counts = await Promise.all(chosen.map(([, pool]) => pool.retireAll()));
   return counts.reduce((sum, count) => sum + count, 0);
 }
 
 /** Retires explainer sessions across every workspace, including unpooled agents left on the daemon. */
 export async function resetAllContexts(_input: RpcInput<typeof resetAllRpc>, { paseo }: PluginHandlerContext) {
-  const knownWorkspaces = new Set(pools.keys());
+  const known = new Set(pools.keys());
   let retired = await retireInMemoryPools();
   const { entries } = await paseo.agents.list({ includeBackground: true, filter: { includeBackground: true } });
-  const unpooled = entries.filter(({ agent }) => {
-    const workspaceId = agent.labels?.[LABEL];
-    return Boolean(workspaceId) && !agent.archivedAt && !knownWorkspaces.has(workspaceId);
-  });
-  if (unpooled.length > 0) {
-    await Promise.all(unpooled.map(({ agent }) => archiveExplainer(paseo, agent.labels![LABEL]!, agent.id)));
-    retired += unpooled.length;
+  for (const role of ROLES) {
+    const label = ROLE_LABELS[role];
+    const unpooled = entries.filter(({ agent }) => {
+      const workspaceId = agent.labels?.[label];
+      return Boolean(workspaceId) && !agent.archivedAt && !known.has(poolKey(role, workspaceId!));
+    });
+    if (unpooled.length > 0) {
+      await Promise.all(unpooled.map(({ agent }) => archiveExplainer(paseo, agent.labels![label]!, agent.id)));
+      retired += unpooled.length;
+    }
   }
   return { retired };
 }
@@ -112,7 +130,7 @@ export function createExplain(readExtraPrompt: () => Promise<string>) {
       if (entry.canceled) return { value: { answer: "", agentId }, keep: true };
       entry.agentId = agentId;
       return Promise.race([ask(paseo, agentId, input, await readExtraPrompt()), canceled]);
-    });
+    }, input.mode === "path" ? "path" : "explain");
     answer.catch(() => {});
     const result = Promise.race([answer, canceled]).finally(() => {
       if (input.requestId && inFlight.get(input.requestId) === entry) inFlight.delete(input.requestId);
@@ -172,8 +190,12 @@ export function explainSession({ requestId }: { requestId: string }): { agentId:
 
 /** Retires the workspace's explainers, running ones once they finish; the next question starts fresh. */
 export async function resetContext(input: RpcInput<typeof resetRpc>, { paseo }: PluginHandlerContext) {
-  poolConfigs.delete(input.workspaceId);
-  return { retired: await poolFor(paseo, input.workspaceId).retireAll() };
+  let retired = 0;
+  for (const role of ROLES) {
+    poolConfigs.delete(poolKey(role, input.workspaceId));
+    retired += await poolFor(paseo, input.workspaceId, role).retireAll();
+  }
+  return { retired };
 }
 
 /**
@@ -184,15 +206,18 @@ export async function withExplainer<T>(
   paseo: Paseo,
   workspaceId: string,
   work: (agentId: string) => Promise<{ value: T; keep: boolean }>,
+  /** Which model setting the agent runs with: path searches have their own pool. */
+  role: ExplainerRole = "explain",
 ): Promise<T> {
-  const pool = poolFor(paseo, workspaceId);
-  const desired = await readModelConfig();
-  const active = poolConfigs.get(workspaceId);
+  const pool = poolFor(paseo, workspaceId, role);
+  const key = poolKey(role, workspaceId);
+  const desired = await modelReaders[role]();
+  const active = poolConfigs.get(key);
   if (active && !sameModelConfig(active, desired)) {
-    poolConfigs.set(workspaceId, desired);
+    poolConfigs.set(key, desired);
     await pool.retireAll();
   } else if (!active) {
-    poolConfigs.set(workspaceId, desired);
+    poolConfigs.set(key, desired);
   }
   const agentId = await pool.acquire();
   let keep = false;
@@ -260,23 +285,24 @@ async function streamAnswer(agent: ReturnType<Paseo["agents"]["ref"]>, requestId
   };
 }
 
-function poolFor(paseo: Paseo, workspaceId: string): AgentPool {
-  let pool = pools.get(workspaceId);
+function poolFor(paseo: Paseo, workspaceId: string, role: ExplainerRole): AgentPool {
+  const key = poolKey(role, workspaceId);
+  let pool = pools.get(key);
   if (!pool) {
     pool = new AgentPool(
       MAX_AGENTS,
-      () => readModelConfig().then((config) => createExplainer(paseo, workspaceId, config)),
+      () => modelReaders[role]().then((config) => createExplainer(paseo, workspaceId, config, role)),
       (id) => archiveExplainer(paseo, workspaceId, id),
-      loadExistingExplainers(paseo, workspaceId),
+      loadExistingExplainers(paseo, workspaceId, role),
     );
-    pools.set(workspaceId, pool);
+    pools.set(key, pool);
   }
   return pool;
 }
 
-async function loadExistingExplainers(paseo: Paseo, workspaceId: string): Promise<string[]> {
-  const [entries, config] = await Promise.all([labelledAgents(paseo, workspaceId), readModelConfig()]);
-  poolConfigs.set(workspaceId, config);
+async function loadExistingExplainers(paseo: Paseo, workspaceId: string, role: ExplainerRole): Promise<string[]> {
+  const [entries, config] = await Promise.all([labelledAgents(paseo, workspaceId, role), modelReaders[role]()]);
+  poolConfigs.set(poolKey(role, workspaceId), config);
   const keep: string[] = [];
   const mismatch: string[] = [];
   for (const { agent } of entries) {
@@ -305,9 +331,10 @@ async function archiveExplainer(paseo: Paseo, workspaceId: string, id: string): 
   }
 }
 
-function labelledAgents(paseo: Paseo, workspaceId: string) {
+function labelledAgents(paseo: Paseo, workspaceId: string, role: ExplainerRole) {
+  const label = ROLE_LABELS[role];
   return paseo.agents
-    .list({ includeBackground: true, filter: { labels: { [LABEL]: workspaceId }, includeBackground: true } })
+    .list({ includeBackground: true, filter: { labels: { [label]: workspaceId }, includeBackground: true } })
     .then(({ entries }) => entries);
 }
 
@@ -315,7 +342,12 @@ function labelledAgents(paseo: Paseo, workspaceId: string) {
  * Creates an explainer for the workspace. This daemon rejects background agents in an existing
  * workspace, so the explainer gets its own hidden workspace on the same directory.
  */
-async function createExplainer(paseo: Paseo, workspaceId: string, modelConfig: ExplainerModelConfig): Promise<string> {
+async function createExplainer(
+  paseo: Paseo,
+  workspaceId: string,
+  modelConfig: ExplainerModelConfig,
+  role: ExplainerRole,
+): Promise<string> {
   const workspace = paseo.workspaces.ref(workspaceId);
   await workspace.refresh();
   if (!workspace.directory) throw new Error("워크스페이스 디렉터리를 찾지 못했습니다.");
@@ -327,9 +359,9 @@ async function createExplainer(paseo: Paseo, workspaceId: string, modelConfig: E
       ...(modelConfig.provider === "claude" ? { modeId: "default" } : {}),
       systemPrompt: SYSTEM_PROMPT,
     },
-    title: "문서 해설",
+    title: ROLE_TITLES[role],
     background: true,
-    labels: { [LABEL]: workspaceId },
+    labels: { [ROLE_LABELS[role]]: workspaceId },
   });
   return agent.id;
 }

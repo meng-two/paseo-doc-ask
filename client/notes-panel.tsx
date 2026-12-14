@@ -732,7 +732,7 @@ function PanelTools({
       <View ref={modelTriggerRef} collapsable={false}>
         <IconButton
           icon="Cpu"
-          label={`해설 모델·Effort 설정 (${modelSummary})`}
+          label={`모델 설정 (해설: ${modelSummary})`}
           theme={theme}
           color={modelOpen ? theme.colors.accent : undefined}
           onPress={onToggleModel}

@@ -34,8 +34,9 @@ import {
   explainRpc,
   explainSessionRpc,
   explainStream,
-  modelSettings,
+  type ExplainerRole,
   promptSettings,
+  roleModelSettings,
   sessionModelSettings,
   resetAllRpc,
   resetRpc,
@@ -55,28 +56,30 @@ const STREAM_INTERVAL_MS = 100;
 export default function contribute(server: PluginServerContext) {
   server.registerSettings(chatSettings);
   const settings = server.registerSettings(promptSettings);
-  const modelConfig = server.registerSettings(modelSettings);
   server.registerSettings(sessionModelSettings);
-  setModelConfigReader(async () => {
-    const state = await modelConfig.read();
-    return state.status === "ready" ? state.values : defaultModelConfig();
-  });
-  let lastModel = defaultModelConfig();
-  let seeded = false;
-  void modelConfig.read().then((state) => {
-    if (!seeded && state.status === "ready") {
-      lastModel = state.values;
-      seeded = true;
-    }
-  });
-  const stopModelWatch = modelConfig.subscribe((next) => {
-    if (next.status === "ready") {
-      if (!sameModelConfig(lastModel, next.values)) {
-        lastModel = next.values;
-        void retireInMemoryPools();
+  const stopModelWatches = (["explain", "path"] as ExplainerRole[]).map((role) => {
+    const modelConfig = server.registerSettings(roleModelSettings[role]);
+    setModelConfigReader(async () => {
+      const state = await modelConfig.read();
+      return state.status === "ready" ? state.values : defaultModelConfig(role);
+    }, role);
+    let lastModel = defaultModelConfig(role);
+    let seeded = false;
+    void modelConfig.read().then((state) => {
+      if (!seeded && state.status === "ready") {
+        lastModel = state.values;
+        seeded = true;
       }
-      seeded = true;
-    }
+    });
+    return modelConfig.subscribe((next) => {
+      if (next.status === "ready") {
+        if (!sameModelConfig(lastModel, next.values)) {
+          lastModel = next.values;
+          void retireInMemoryPools(role);
+        }
+        seeded = true;
+      }
+    });
   });
   const readExtraPrompt = async () => {
     const state = await settings.read();
@@ -134,6 +137,6 @@ export default function contribute(server: PluginServerContext) {
   server.addHook("agent.open.before", async ({ request }) => ({ ...request, tools: [...request.tools, ...commentTools] }));
   server.handle(permissionRespondRpc, ({ id, allow }) => ({ answered: permissionPrompts.respond(id, allow) }));
   return () => {
-    stopModelWatch();
+    for (const stop of stopModelWatches) stop();
   };
 }

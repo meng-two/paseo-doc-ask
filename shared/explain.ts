@@ -4,6 +4,11 @@ import { imageIdsSchema } from "./images";
 
 /** The label key of explainer agents; its value is the workspace the explainer serves. */
 export const EXPLAINER_LABEL = "paseo-doc-ask";
+/** The label key of path-search agents (`mode: "path"`); its value is the workspace served. */
+export const PATH_EXPLAINER_LABEL = "paseo-doc-ask-path";
+
+/** Which model setting an agent runs with: `explain` answers asks, `path` finds file paths. */
+export type ExplainerRole = "explain" | "path";
 
 /** `term` explains, `question` answers a question, `visual` explains through a visual aid. */
 export const askModeSchema = z.enum(["term", "question", "visual", "path"]);
@@ -115,6 +120,10 @@ export const DEFAULT_EXPLAINER_PROVIDER = "claude";
 export const DEFAULT_EXPLAINER_MODEL = "claude-sonnet-5-5";
 export const DEFAULT_EXPLAINER_THINKING = "low";
 
+export const DEFAULT_PATH_PROVIDER = "claude";
+export const DEFAULT_PATH_MODEL = "claude-haiku-5-5";
+export const DEFAULT_PATH_THINKING = "low";
+
 /** Host-wide model and effort used when creating explainer sessions. */
 export const modelSettings = defineSettings({
   id: "model",
@@ -128,6 +137,21 @@ export const modelSettings = defineSettings({
 });
 
 export type ExplainerModelConfig = z.output<typeof modelSettings.schema>;
+
+/** Host-wide model and effort used by path-search agents (`mode: "path"` requests). */
+export const pathModelSettings = defineSettings({
+  id: "path-model",
+  scope: "host",
+  version: 1,
+  schema: z.object({
+    provider: z.string().default(DEFAULT_PATH_PROVIDER),
+    model: z.string().default(DEFAULT_PATH_MODEL),
+    thinkingOptionId: z.string().nullable().default(DEFAULT_PATH_THINKING),
+  }),
+});
+
+/** The settings entry holding each role's model. */
+export const roleModelSettings = { explain: modelSettings, path: pathModelSettings } as const;
 
 /**
  * The model a new 세션 last started with where it had to be picked (from a document), offered
@@ -148,12 +172,14 @@ export const sessionModelSettings = defineSettings({
 
 export type SessionModelConfig = z.output<typeof sessionModelSettings.schema>;
 
-export function defaultModelConfig(): ExplainerModelConfig {
-  return {
-    provider: DEFAULT_EXPLAINER_PROVIDER,
-    model: DEFAULT_EXPLAINER_MODEL,
-    thinkingOptionId: DEFAULT_EXPLAINER_THINKING,
-  };
+export function defaultModelConfig(role: ExplainerRole = "explain"): ExplainerModelConfig {
+  return role === "path"
+    ? { provider: DEFAULT_PATH_PROVIDER, model: DEFAULT_PATH_MODEL, thinkingOptionId: DEFAULT_PATH_THINKING }
+    : {
+        provider: DEFAULT_EXPLAINER_PROVIDER,
+        model: DEFAULT_EXPLAINER_MODEL,
+        thinkingOptionId: DEFAULT_EXPLAINER_THINKING,
+      };
 }
 
 /** Formats `provider/model` for `agents.create` without altering slashes inside `model`. */
