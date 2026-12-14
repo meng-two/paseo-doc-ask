@@ -18,9 +18,9 @@ import { keptLength } from "../shared/markdown";
 import { trackPending } from "./pending-passages";
 import { type PathMenuTarget, swallowEscape, watchDismiss, watchPathMenu } from "./web";
 
-const MENU_WIDTH = 248;
+const MENU_WIDTH = 216;
 /** Rough height, to open upward when the menu would not fit below the point. */
-const MENU_HEIGHT = 250;
+const MENU_HEIGHT = 190;
 
 type BasePath = { status: "resolving" } | { status: "found"; path: string } | { status: "missing" };
 type AiPath = { status: "idle" } | { status: "running"; requestId: string } | { status: "done"; path: string };
@@ -207,8 +207,8 @@ export function PathMenu({
         position: "absolute" as const,
         width: MENU_WIDTH,
         zIndex: 50,
-        paddingVertical: 4,
-        borderRadius: 10,
+        paddingVertical: 3,
+        borderRadius: 8,
         borderWidth: 1,
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface0,
@@ -220,15 +220,15 @@ export function PathMenu({
       row: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
-        gap: 8,
-        marginHorizontal: 4,
-        paddingHorizontal: 8,
-        paddingVertical: 6,
-        borderRadius: 6,
+        gap: 6,
+        marginHorizontal: 3,
+        paddingHorizontal: 6,
+        paddingVertical: 3,
+        borderRadius: 4,
       },
-      label: { color: theme.colors.foreground, fontSize: 13 },
-      sub: { color: theme.colors.foregroundMuted, fontSize: 11 },
-      separator: { height: 1, marginVertical: 4, backgroundColor: theme.colors.border },
+      label: { color: theme.colors.foreground, fontSize: 12, lineHeight: 16 },
+      sub: { color: theme.colors.foregroundMuted, fontSize: 10, lineHeight: 13 },
+      separator: { height: 1, marginVertical: 2, backgroundColor: theme.colors.border },
     }),
     [theme],
   );
@@ -283,7 +283,7 @@ export function PathMenu({
         !disabled && (hovered || pressed) ? { backgroundColor: theme.colors.surface2 } : null,
       ]}
     >
-      <Icon name={icon} size={15} color={theme.colors.foregroundMuted} />
+      <Icon name={icon} size={13} color={theme.colors.foregroundMuted} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.label} numberOfLines={1}>
           {label}
