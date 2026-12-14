@@ -2158,29 +2158,16 @@ export function watchPathMenu(container: unknown, layer: unknown, onTarget: (tar
   };
 }
 
-/**
- * Lifts every ancestor of `element` inside the chat viewport above its later siblings, so a menu
- * drawn from one chat row is not covered by the rows after it. Returns the undo. No-op outside a chat.
- */
-export function raiseAboveSiblings(element: unknown): () => void {
+/** Moves `element` to the end of the page's body; the returned function puts it back where it was. */
+export function hoistToBody(element: unknown): () => void {
   if (Platform.OS !== "web" || !element) return () => {};
-  type Styled = DomElement & { parentElement: Styled | null; style: { zIndex: string; position: string }; matches?: (s: string) => boolean };
-  const start = element as Styled;
-  const viewport = (start as Styled & { closest?: (s: string) => Styled | null }).closest?.(CHAT_VIEWPORT);
-  if (!viewport) return () => {};
-  const changed: { node: Styled; zIndex: string; position: string }[] = [];
-  for (let node: Styled | null = start; node && node !== viewport; node = node.parentElement) {
-    changed.push({ node, zIndex: node.style.zIndex, position: node.style.position });
-    node.style.zIndex = "1000";
-    const computed = (globalThis as unknown as { getComputedStyle(el: unknown): { position: string } }).getComputedStyle(node);
-    if (computed.position === "static") node.style.position = "relative";
-  }
-  return () => {
-    for (const { node, zIndex, position } of changed) {
-      node.style.zIndex = zIndex;
-      node.style.position = position;
-    }
-  };
+  type Movable = { parentNode: { insertBefore(node: unknown, before: unknown): void } | null; nextSibling: unknown };
+  const node = element as Movable;
+  const parent = node.parentNode;
+  const next = node.nextSibling;
+  if (!parent) return () => {};
+  (document as unknown as { body: { appendChild(node: unknown): void } }).body.appendChild(element);
+  return () => parent.insertBefore(element, next);
 }
 
 /** Closes on Escape before anything else sees the key, so it does not also stop an agent. */

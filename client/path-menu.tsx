@@ -1,6 +1,6 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Pressable, Text, View } from "react-native";
 import { explainCancelRpc, explainRpc, explainToEnd, explainWaitRpc } from "../shared/explain";
 import {
@@ -15,7 +15,7 @@ import type { PressState } from "./controls";
 import type { Theme } from "./doc-ask-panel";
 import { newRequestId, pluginClient } from "./host";
 import { keptLength } from "../shared/markdown";
-import { passageCorners, type PathMenuTarget, raiseAboveSiblings, swallowEscape, watchTextMoves, watchDismiss, watchPathMenu } from "./web";
+import { passageCorners, type PathMenuTarget, hoistToBody, swallowEscape, watchTextMoves, watchDismiss, watchPathMenu } from "./web";
 
 const MENU_WIDTH = 216;
 /** Rough height, to open upward when the menu would not fit below the point. */
@@ -124,14 +124,11 @@ export function PathMenu({
     if (!target) return;
     const stopDismiss = watchDismiss([menuRef.current], close);
     const stopEscape = swallowEscape(close);
-    // In a chat, the rows after this one would cover the menu.
-    const lower = raiseAboveSiblings(host.current);
     return () => {
       stopDismiss();
       stopEscape();
-      lower();
     };
-  }, [target, close, host]);
+  }, [target, close]);
 
   // The path the text names as written: a file first, else a folder.
   useEffect(() => {
@@ -339,7 +336,7 @@ export function PathMenu({
         );
       })}
       {target && position ? (
-        <View ref={menuRef} accessibilityRole="menu" style={[styles.menu, position]}>
+        <Hoisted menuRef={menuRef} style={[styles.menu, position]}>
           {ai.status === "running"
             ? row("ai", "LoaderCircle", "경로 찾는 중… (눌러서 중단)", () => {
                 void cancelExplain({ requestId: ai.requestId }).catch(() => {});
@@ -368,20 +365,37 @@ export function PathMenu({
             // A path outside the workspace has no relative form.
             disabled: running || (path !== null && relative === null),
           })}
-        </View>
+        </Hoisted>
       ) : null}
     </View>
   );
 }
 
-/** Where the menu goes in its layer: at the point, kept inside the view, upward when it does not fit below. */
-function placement(target: PathMenuTarget): { left: number; top: number } {
-  const { box } = target;
-  const left = Math.max(box.left, Math.min(target.left, box.right - MENU_WIDTH));
-  // Below the pointer; above it only when the view has no room below.
-  const below = box.bottom - target.top >= MENU_HEIGHT || target.top - box.top < MENU_HEIGHT;
-  const top = below ? target.top + 2 : target.top - MENU_HEIGHT;
-  return { left, top };
+/**
+ * Where the menu goes on screen: below the pointer, above it only when the window has no room
+ * below, kept inside the window. Fixed, as the menu is moved to the page's body while open.
+ */
+function placement(target: PathMenuTarget): { position: "fixed"; left: number; top: number } {
+  const size = globalThis as unknown as { innerWidth?: number; innerHeight?: number };
+  const width = size.innerWidth ?? Infinity;
+  const height = size.innerHeight ?? Infinity;
+  const left = Math.max(0, Math.min(target.x, width - MENU_WIDTH - 4));
+  const below = height - target.y >= MENU_HEIGHT || target.y < MENU_HEIGHT;
+  const top = below ? target.y + 2 : target.y - MENU_HEIGHT;
+  return { position: "fixed" as const, left, top };
+}
+
+/**
+ * The menu, moved to the page's body while shown, so no later row or clipping parent covers it;
+ * put back before React removes it.
+ */
+function Hoisted({ menuRef, style, children }: { menuRef: RefObject<View | null>; style: unknown; children: ReactNode }) {
+  useLayoutEffect(() => hoistToBody(menuRef.current), [menuRef]);
+  return (
+    <View ref={menuRef} accessibilityRole="menu" style={style as never}>
+      {children}
+    </View>
+  );
 }
 
 /** A small icon turning in place, for a search still running. */
