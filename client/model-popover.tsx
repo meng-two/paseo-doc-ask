@@ -592,12 +592,23 @@ export function ModelPopover({
   );
 }
 
+/** What the session dialog decided: where the passage goes, the new agent's model, extra instructions. */
+export interface SessionChoice {
+  /** A new agent; otherwise the view's open session agent (a new one when it has none). */
+  fresh: boolean;
+  model: SessionModelConfig;
+  instructions: string;
+}
+
 /**
- * Asks which provider, model and effort a new session starts with, where no agent tab has one to
- * copy. It opens on the last choice, saved on the host, or else the explainer's model.
+ * Asks where a passage goes (a new session agent, or the view's open one), which provider, model,
+ * effort and mode a new one starts with, and extra instructions. The model opens on `initial`,
+ * else the last choice, saved on the host, else the explainer's model.
  */
 export function SessionModelModal({
   passage,
+  defaultFresh,
+  initial,
   workspaceId,
   theme,
   onCancel,
@@ -605,27 +616,53 @@ export function SessionModelModal({
 }: {
   /** The selected passage; null while closed. */
   passage: string | null;
+  /** Which radio starts selected: Shift+click picks a new session. */
+  defaultFresh: boolean;
+  initial?: SessionModelConfig | null;
   workspaceId: string;
   theme: Theme;
   onCancel: () => void;
-  onStart: (model: SessionModelConfig) => void;
+  onStart: (choice: SessionChoice) => void;
 }) {
   const settings = useSettings(modelSettings);
   const saved = useSettings(sessionModelSettings);
   const open = passage !== null;
   const [choice, setChoice] = useState<SessionModelConfig>({ ...defaultModelConfig(), modeId: null });
+  const [fresh, setFresh] = useState(defaultFresh);
+  const [instructions, setInstructions] = useState("");
   const ready = settings.status === "ready" && saved.status !== "loading";
   useEffect(() => {
     if (!open) return;
     const last = saved.status === "ready" && saved.values.provider ? saved.values : null;
-    setChoice(last ?? { ...(settings.status === "ready" ? settings.values : defaultModelConfig()), modeId: null });
+    setChoice(initial ?? last ?? { ...(settings.status === "ready" ? settings.values : defaultModelConfig()), modeId: null });
     // Seed once per opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, ready]);
+  useEffect(() => {
+    if (!open) return;
+    setFresh(defaultFresh);
+    setInstructions("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   const canStart = choice.provider.trim() !== "" && choice.model.trim() !== "";
   const styles = useMemo(
     () => ({
       muted: { color: theme.colors.foregroundMuted },
+      text: { color: theme.colors.foreground },
+      radios: { flexDirection: "row" as const, gap: 16 },
+      radio: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6 },
+      dot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: theme.colors.accent, alignItems: "center" as const, justifyContent: "center" as const },
+      dotInner: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.accent },
+      input: {
+        color: theme.colors.foreground,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 6,
+        minHeight: 60,
+        textAlignVertical: "top" as const,
+      },
       buttons: { flexDirection: "row" as const, justifyContent: "flex-end" as const, alignItems: "center" as const, gap: 16 },
       secondary: { color: theme.colors.foregroundMuted },
       primary: {
@@ -645,14 +682,24 @@ export function SessionModelModal({
     if (saved.status === "ready" && saved.revision && (!sameModelConfig(saved.values, choice) || saved.values.modeId !== choice.modeId)) {
       void saved.save(choice, saved.revision).catch((cause: unknown) => console.error("[doc-ask] Could not save the session model", cause));
     }
-    onStart(choice);
+    onStart({ fresh, model: choice, instructions: instructions.trim() });
   };
+  const radio = (value: boolean, label: string) => (
+    <Pressable accessibilityRole="radio" accessibilityState={{ checked: fresh === value }} onPress={() => setFresh(value)} style={styles.radio}>
+      <View style={styles.dot}>{fresh === value ? <View style={styles.dotInner} /> : null}</View>
+      <Text style={styles.text}>{label}</Text>
+    </Pressable>
+  );
   return (
-    <Modal title="새 세션 모델·승인 모드" open={open} onOpenChange={(next) => !next && onCancel()}>
+    <Modal title="세션에 보내기" open={open} onOpenChange={(next) => !next && onCancel()}>
       <Modal.Content>
         <Text style={styles.muted} numberOfLines={3}>
           선택: {passage}
         </Text>
+        <View style={styles.radios}>
+          {radio(true, "새 에이전트")}
+          {radio(false, "열린 세션 에이전트 (없으면 새로)")}
+        </View>
         <ModelChooser
           enabled={open}
           workspaceId={workspaceId}
@@ -661,12 +708,20 @@ export function SessionModelModal({
           onChange={(next) => setChoice((current) => ({ ...current, ...next }))}
           mode={{ value: choice.modeId, onChange: (modeId) => setChoice((current) => ({ ...current, modeId })) }}
         />
+        <TextInput
+          multiline
+          value={instructions}
+          onChangeText={setInstructions}
+          placeholder="부가 지침 (선택)"
+          placeholderTextColor={theme.colors.foregroundMuted}
+          style={styles.input}
+        />
         <View style={styles.buttons}>
           <Pressable accessibilityRole="button" onPress={onCancel}>
             <Text style={styles.secondary}>취소</Text>
           </Pressable>
           <Pressable accessibilityRole="button" disabled={!canStart} onPress={start} style={styles.primary}>
-            <Text style={styles.primaryLabel}>새 세션 시작</Text>
+            <Text style={styles.primaryLabel}>보내기</Text>
           </Pressable>
         </View>
       </Modal.Content>

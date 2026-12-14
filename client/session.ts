@@ -30,13 +30,18 @@ export function pickedModel(config: SessionModelConfig): SessionModel {
 }
 
 /** The first message of a session on `passage` of `source`, with what the reader typed. */
-export function sessionPrompt(source: string, passage: string, text: string): string {
+export function sessionPrompt(source: string, passage: string, text: string, instructions = ""): string {
   const quote = passage
     .trim()
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n");
-  return [`${source}의 다음 구절${text ? "에 대해:" : ""}`, quote, ...(text ? ["", text] : [])].join("\n");
+  return [
+    `${source}의 다음 구절${text ? "에 대해:" : ""}`,
+    quote,
+    ...(text ? ["", text] : []),
+    ...(instructions ? ["", "<instructions>", instructions, "</instructions>"] : []),
+  ].join("\n");
 }
 
 /** Starts a session in `workspaceId` and shows its tab at the right end; resolves to its id. */

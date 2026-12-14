@@ -15,7 +15,7 @@ import {
   unsentComments,
   unsentDirectives,
 } from "../shared/chat";
-import { type AskMode, explainRpc, explainToEnd, explainWaitRpc } from "../shared/explain";
+import { type AskMode, explainRpc, explainToEnd, explainWaitRpc, type SessionModelConfig } from "../shared/explain";
 import {
   appendToFootnote,
   directiveNumbers,
@@ -35,7 +35,7 @@ import { startBookmark } from "./bookmark-mode";
 import { followUpDirectivesEnabled } from "./chat-toggle";
 import { announceRequest } from "./pending-passages";
 import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
-import { agentModelOf, liveSessionOf, sendToSession, sessionPrompt, startSession } from "./session";
+import { agentModelOf, liveSessionOf, pickedModel, sendToSession, sessionPrompt, startSession } from "./session";
 import { type Message, type NotesActions, publishNotes, refreshNotes } from "./notes-store";
 
 /**
@@ -389,6 +389,9 @@ class ChatController {
     selection: MessageSelection,
     text: string,
     fresh = false,
+    /** What a new session runs with; by default this agent's own settings. */
+    picked?: SessionModelConfig,
+    instructions = "",
   ): Promise<{ started: boolean; failure: string | null; reused: boolean }> {
     const range = locateRendered(selection.source, selection.selected, selection.hint);
     const fail = (failure: string) => ({ started: false, failure, reused: false });
@@ -396,7 +399,7 @@ class ChatController {
     const workspaceId = this.deps?.workspaceId;
     if (!workspaceId) return fail("이 에이전트의 워크스페이스를 찾지 못했습니다.");
     const title = this.deps?.title;
-    const prompt = sessionPrompt(`에이전트${title ? ` "${title}"` : ""}의 답변`, selection.selected, text);
+    const prompt = sessionPrompt(`에이전트${title ? ` "${title}"` : ""}의 답변`, selection.selected, text, instructions);
     const current = fresh ? null : await liveSessionOf(this.notes());
     const reused = current !== null;
     let agentId: string;
@@ -405,7 +408,7 @@ class ChatController {
         await sendToSession(workspaceId, current, prompt);
         agentId = current;
       } else {
-        const model = agentModelOf(this.agentId);
+        const model = picked ? pickedModel(picked) : agentModelOf(this.agentId);
         if (!model) return fail("이 에이전트의 모델 설정을 읽지 못했습니다.");
         agentId = await startSession(workspaceId, model, prompt);
       }

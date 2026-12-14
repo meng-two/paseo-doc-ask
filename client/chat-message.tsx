@@ -8,10 +8,11 @@ import { keptLength } from "../shared/markdown";
 import { type MessageSelection, useChatController } from "./chat-controller";
 import { ChipPanel } from "./directive-attachment";
 import { FootnoteTooltip, QuestionModal } from "./doc-ask-panel";
+import { SessionModelModal } from "./model-popover";
 import { focusComposer } from "./host";
 import { useSystemLinkClicks, useResolvedMarkdown } from "./links";
 import { SelectionComposer, useSelectionDraft } from "./selection-composer";
-import { showAgentTab } from "./session";
+import { agentModelOf, showAgentTab } from "./session";
 import {
   chatViewport,
   decoratePreview,
@@ -54,6 +55,18 @@ export function ChatMessage({
   const [question, setQuestion] = useState<MessageSelection | null>(null);
   const tempTarget = useMemo(() => ({ file: `agent:${agentId}`, scope: key }), [agentId, key]);
   const { draft, close, focused, typed, attached, open } = useSelectionDraft(content, tempTarget);
+  // The session dialog, open after the 세션 button; it seeds the model from this agent's own.
+  const [sessionDraft, setSessionDraft] = useState<{
+    draft: NonNullable<typeof draft>;
+    selection: MessageSelection;
+    text: string;
+    fresh: boolean;
+  } | null>(null);
+  const sessionInitial = useMemo(() => {
+    if (!sessionDraft) return null;
+    const own = agentModelOf(agentId);
+    return own?.model ? { provider: own.provider, model: own.model, thinkingOptionId: own.thinking, modeId: own.mode } : null;
+  }, [sessionDraft, agentId]);
 
   // Footnote tooltip; it stays open briefly after the pointer leaves the passage so the pointer
   // can move onto it.
@@ -194,10 +207,31 @@ export function ChatMessage({
             onSession={async (typed, { fresh }) => {
               const selection = picked();
               if (!selection) return false;
-              const { started, failure, reused } = await controller.addSession(selection, typed, fresh);
-              if (failure) toast.error(failure);
-              else toast.show(reused ? "세션에 보냈습니다." : "새 세션을 시작했습니다.", { variant: "success" });
-              return started;
+              // Always ask where it goes and with which model; Shift preselects a new session.
+              setSessionDraft({ draft, selection, text: typed, fresh });
+              return true;
+            }}
+          />
+        ) : null}
+        {sessionDraft && workspaceId ? (
+          <SessionModelModal
+            passage={sessionDraft.selection.selected}
+            defaultFresh={sessionDraft.fresh}
+            initial={sessionInitial}
+            workspaceId={workspaceId}
+            theme={theme}
+            onCancel={() => {
+              const { id: _, ...selection } = sessionDraft.draft;
+              setSessionDraft(null);
+              open({ ...selection, initial: sessionDraft.text });
+            }}
+            onStart={({ fresh, model, instructions }) => {
+              const { selection, text } = sessionDraft;
+              setSessionDraft(null);
+              void controller.addSession(selection, text, fresh, model, instructions).then(({ failure, reused }) => {
+                if (failure) toast.error(failure);
+                else toast.show(reused ? "세션에 보냈습니다." : "새 세션을 시작했습니다.", { variant: "success" });
+              });
             }}
           />
         ) : null}

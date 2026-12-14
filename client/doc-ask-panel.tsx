@@ -484,8 +484,8 @@ function DocAskViewer(props: PluginFilePanelProps) {
    * that agent is gone. Resolves true once handed over; failures show as toasts.
    */
   const addSession = useCallback(
-    async (anchor: Anchor, text: string, model?: SessionModelConfig): Promise<boolean> => {
-      const prompt = sessionPrompt(`문서 \`${file.path}\``, anchor.text, text);
+    async (anchor: Anchor, text: string, model?: SessionModelConfig, instructions = ""): Promise<boolean> => {
+      const prompt = sessionPrompt(`문서 \`${file.path}\``, anchor.text, text, instructions);
       let agentId: string;
       try {
         if (model) agentId = await startSession(workspaceId, pickedModel(model), prompt);
@@ -1053,7 +1053,7 @@ interface PreviewProps {
    * Hands a selection to a session: a new one with `model`, else the document's current one;
    * resolves true once handed over, false when there is no current session to reuse.
    */
-  onSession: (anchor: Anchor, text: string, model?: SessionModelConfig) => Promise<boolean>;
+  onSession: (anchor: Anchor, text: string, model?: SessionModelConfig, instructions?: string) => Promise<boolean>;
   /** Opens the agent of 세션 item `number`; false when it is not one. */
   openSessionOf: (number: number) => boolean;
   /** What editing footnote `number` starts from; null when it is not an instruction. */
@@ -1105,7 +1105,7 @@ function PreviewView({
   openSessionRef.current = openSessionOf;
   // A document tab has no model to copy: a new session asks for one, keeping the box's selection
   // and text to start from, or to reopen the box with when the reader cancels.
-  const [sessionDraft, setSessionDraft] = useState<{ draft: SelectionDraft; anchor: Anchor; text: string } | null>(null);
+  const [sessionDraft, setSessionDraft] = useState<{ draft: SelectionDraft; anchor: Anchor; text: string; fresh: boolean } | null>(null);
   // Clicking an instruction opens it for editing where it is, as on an agent answer.
   const editNumber = useRef<(number: number, point?: { x: number; y: number }) => boolean>(() => false);
   editNumber.current = (number, point) => {
@@ -1203,15 +1203,15 @@ function PreviewView({
               onSession={async (text, { fresh }) => {
                 const picked = anchor();
                 if (!picked) return false;
-                // The current session takes it; with none (or Shift), a new one asks for its model.
-                if (!fresh && (await onSession(picked, text))) return true;
-                setSessionDraft({ draft, anchor: picked, text });
+                // Always ask where it goes and with which model; Shift preselects a new session.
+                setSessionDraft({ draft, anchor: picked, text, fresh });
                 return true;
               }}
             />
           ) : null}
           <SessionModelModal
             passage={sessionDraft?.anchor.text ?? null}
+            defaultFresh={sessionDraft?.fresh ?? false}
             workspaceId={workspaceId}
             theme={theme}
             onCancel={() => {
@@ -1220,10 +1220,15 @@ function PreviewView({
               setSessionDraft(null);
               open({ ...selection, initial: sessionDraft.text });
             }}
-            onStart={(model) => {
+            onStart={({ fresh, model, instructions }) => {
               if (!sessionDraft) return;
+              const { anchor: picked, text } = sessionDraft;
               setSessionDraft(null);
-              void onSession(sessionDraft.anchor, sessionDraft.text, model);
+              void (async () => {
+                // The open session takes it; with none, a new one starts with the chosen model.
+                if (!fresh && (await onSession(picked, text, undefined, instructions))) return;
+                await onSession(picked, text, model, instructions);
+              })();
             }}
           />
         </View>
