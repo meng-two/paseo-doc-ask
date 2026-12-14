@@ -1,7 +1,7 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { Animated, Easing, Pressable, Text, View } from "react-native";
 import { explainCancelRpc, explainRpc, explainToEnd, explainWaitRpc } from "../shared/explain";
 import {
   findFoldersRpc,
@@ -15,8 +15,7 @@ import type { PressState } from "./controls";
 import type { Theme } from "./doc-ask-panel";
 import { newRequestId, pluginClient } from "./host";
 import { keptLength } from "../shared/markdown";
-import { trackPending } from "./pending-passages";
-import { type PathMenuTarget, swallowEscape, watchDismiss, watchPathMenu } from "./web";
+import { passageCorners, type PathMenuTarget, swallowEscape, watchTextMoves, watchDismiss, watchPathMenu } from "./web";
 
 const MENU_WIDTH = 216;
 /** Rough height, to open upward when the menu would not fit below the point. */
@@ -43,10 +42,14 @@ export interface PathMenuSource {
  * right-clicking the same text again shows where it is.
  */
 const searches = new Map<string, AiPath>();
+/** Where each search's text is: its view, as shown, and the rendered characters before it. */
+const searchTargets = new Map<string, { view: string; text: string; hint: number }>();
 const searchListeners = new Set<() => void>();
 function setSearch(key: string, value: AiPath) {
-  if (value.status === "idle") searches.delete(key);
-  else searches.set(key, value);
+  if (value.status === "idle") {
+    searches.delete(key);
+    searchTargets.delete(key);
+  } else searches.set(key, value);
   for (const listener of searchListeners) listener();
 }
 function useSearch(key: string | null): AiPath {
@@ -152,12 +155,13 @@ export function PathMenu({
     if (searches.get(key)?.status === "running") return;
     if (!workspaceId) return toast.error("워크스페이스를 찾지 못했습니다.");
     const requestId = newRequestId();
+    searchTargets.set(key, { view: pendingKey ?? path, text: picked.shown, hint: keptLength(picked.prefix) });
     setSearch(key, { status: "running", requestId });
     const current = () => {
       const now = searches.get(key);
       return now?.status === "running" && now.requestId === requestId;
     };
-    const request = explainToEnd(startExplain, waitExplain, {
+    void explainToEnd(startExplain, waitExplain, {
       workspaceId,
       path,
       document,
@@ -180,19 +184,6 @@ export function PathMenu({
         toast.error(`경로 요청 실패: ${cause instanceof Error ? cause.message : String(cause)}`);
       },
     );
-    // The text shows as pending while the search runs, stopped or not.
-    if (pendingKey) {
-      const stopped = new Promise<void>((resolve) => {
-        const check = () => {
-          if (!current()) {
-            searchListeners.delete(check);
-            resolve();
-          }
-        };
-        searchListeners.add(check);
-      });
-      trackPending(pendingKey, { text: picked.shown, hint: keptLength(picked.prefix) }, Promise.race([request, stopped]));
-    }
   };
 
   askRef.current = askAi;
@@ -225,6 +216,7 @@ export function PathMenu({
       },
       label: { color: theme.colors.foreground, fontSize: 12, lineHeight: 16 },
       sub: { color: theme.colors.foregroundMuted, fontSize: 10, lineHeight: 13 },
+      badge: { position: "absolute" as const, zIndex: 40, width: 12, height: 12 },
       separator: { height: 1, marginVertical: 2, backgroundColor: theme.colors.border },
     }),
     [theme],
@@ -294,8 +286,46 @@ export function PathMenu({
     </Pressable>
   );
 
+  // Each search of this view marks its text: spinning while it runs, a check once found.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    searchListeners.add(rerender);
+    return () => {
+      searchListeners.delete(rerender);
+    };
+  }, []);
+  const view = source.pendingKey ?? source.path;
+  const marked = [...searchTargets].filter(([, t]) => t.view === view);
+  const [corners, setCorners] = useState<({ left: number; top: number } | null)[]>([]);
+  const markedKey = marked.map(([key]) => key).join("\n");
+  useLayoutEffect(() => {
+    if (!marked.length) {
+      setCorners([]);
+      return;
+    }
+    const measure = () => setCorners(passageCorners(host.current, layer.current, marked.map(([, t]) => t)));
+    measure();
+    // The text may move: a streaming answer, a resized panel.
+    return watchTextMoves(host.current, measure);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markedKey]);
+
   return (
     <View ref={layer} style={styles.layer} pointerEvents="box-none">
+      {marked.map(([key], i) => {
+        const at = corners[i];
+        const state = searches.get(key);
+        if (!at || !state) return null;
+        return (
+          <View key={key} pointerEvents="none" style={[styles.badge, { left: at.left - 2, top: at.top - 8 }]}>
+            {state.status === "running" ? (
+              <Spinner color={theme.colors.accent} />
+            ) : (
+              <Icon name="CircleCheck" size={12} color={theme.colors.statusSuccess} />
+            )}
+          </View>
+        );
+      })}
       {target && position ? (
         <View ref={menuRef} accessibilityRole="menu" style={[styles.menu, position]}>
           {ai.status === "running"
@@ -331,4 +361,20 @@ function placement(target: PathMenuTarget): { left: number; top: number } {
   const below = box.bottom - target.top >= MENU_HEIGHT || target.top - box.top < MENU_HEIGHT;
   const top = below ? target.top + 2 : target.top - MENU_HEIGHT;
   return { left, top };
+}
+
+/** A small icon turning in place, for a search still running. */
+function Spinner({ color }: { color: string }) {
+  const turn = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(turn, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: false }));
+    loop.start();
+    return () => loop.stop();
+  }, [turn]);
+  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
+  return (
+    <Animated.View style={{ width: 12, height: 12, transform: [{ rotate }] }}>
+      <Icon name="LoaderCircle" size={12} color={color} />
+    </Animated.View>
+  );
 }

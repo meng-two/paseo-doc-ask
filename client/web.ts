@@ -852,6 +852,40 @@ export interface TempPainter {
 }
 
 /** Each passage's range in the rendered text under `root`, at the repeat nearest its hint. */
+/**
+ * The top-right corner of each passage found inside `container`, relative to `layer`, in the
+ * passages' order; null for one not found.
+ */
+export function passageCorners(
+  container: unknown,
+  layer: unknown,
+  passages: readonly { text: string; hint: number }[],
+): ({ left: number; top: number } | null)[] {
+  if (Platform.OS !== "web" || !container || !layer) return passages.map(() => null);
+  const origin = (layer as DomElement).getBoundingClientRect();
+  const found = passageRanges(container as DomElement, passages.map((p, index) => ({ ...p, index })));
+  const corners: ({ left: number; top: number } | null)[] = passages.map(() => null);
+  for (const { index, range } of found) {
+    const rects = range.getClientRects();
+    // The first line's right end: where the passage starts reading.
+    const first = rects.length > 0 ? rects[0] : range.getBoundingClientRect();
+    corners[index] = { left: first.right - origin.left, top: first.top - origin.top };
+  }
+  return corners;
+}
+
+/** Calls `onChange` (next frame) when the text inside `container` changes or the window resizes. */
+export function watchTextMoves(container: unknown, onChange: () => void): () => void {
+  if (Platform.OS !== "web" || !container) return () => {};
+  const observer = new MutationObserver(() => requestAnimationFrame(onChange));
+  observer.observe(container as never, { childList: true, subtree: true, characterData: true });
+  window.addEventListener("resize", onChange);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener("resize", onChange);
+  };
+}
+
 function passageRanges<P extends { text: string; hint: number }>(root: DomElement, passages: readonly P[]): (P & { range: DomRange })[] {
   let plain = "";
   const at: { node: DomText; offset: number }[] = [];
