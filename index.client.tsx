@@ -8,7 +8,7 @@ import { BOOKMARKS_PANEL_ID, NOTES_PANEL_ID, setPluginClient } from "./client/ho
 import { NotesPanel } from "./client/notes-panel";
 import { QuestionCardNotes } from "./client/question-card";
 import { installPermissionPrompts, withPermissionDialog } from "./client/permission-dialog";
-import { SESSIONS_SCREEN_ID, SessionsScreen, SessionsSidebarItem } from "./client/sessions-screen";
+import { SESSIONS_SCREEN_ID, SessionsScreen } from "./client/sessions-screen";
 import { DirectiveAttachments, installChipRemoval } from "./client/directive-attachment";
 import { directivesSource } from "./shared/chat";
 
@@ -37,7 +37,6 @@ export default function contribute(client: PluginClientContext) {
       Component: BookmarksPanel,
     }),
     client.addScreen({ id: SESSIONS_SCREEN_ID, title: "질문 세션", Component: SessionsScreen }),
-    client.addSidebarHeaderItem({ id: SESSIONS_SCREEN_ID, title: "질문 세션", Component: SessionsSidebarItem }),
     installPermissionPrompts(client),
     client.addCommandCenterItem({
       id: "open-bookmarks",
