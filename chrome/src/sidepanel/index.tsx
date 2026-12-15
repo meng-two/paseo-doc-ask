@@ -459,7 +459,7 @@ function MessageArea({ state, notes, send }: { state: PanelState; notes: Footnot
       {message.kind === "pending" && note && <div className="request-title">{message.title}</div>}
       {note && message.kind !== "failed" ? (
         <>
-          <NoteView page={state.page?.url ?? ""} note={note} send={send} asking={state.asking.filter((entry) => entry.label === note.label)} />
+          <NoteView page={state.page?.url ?? ""} note={note} send={send} focus={message.focus} asking={state.asking.filter((entry) => entry.label === note.label)} />
           {/* A follow-up being written shows below the footnote it will join, as in the plugin. */}
           {message.kind === "pending" && (
             <div className="unit">
@@ -487,7 +487,12 @@ function MessageArea({ state, notes, send }: { state: PanelState; notes: Footnot
 const savedDrafts = new Map<string, string>();
 
 /** One footnote: its first answer and each follow-up as cards, then the follow-up box. */
-function NoteView({ page, note, send, asking = [] }: { page: string; note: Footnote; send: Send; asking?: Asking[] }) {
+function NoteView({ page, note, send, focus, asking = [] }: { page: string; note: Footnote; send: Send; focus?: number; asking?: Asking[] }) {
+  // Opening the footnote (from the list or its passage on the page) puts the cursor in the follow-up field.
+  const followUp = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    if (focus) followUp.current?.focus();
+  }, [focus]);
   const units = splitFollowUps(note.content);
   const { kind, subject } = noteTitle(note);
   const [confirming, setConfirming] = useState(false);
@@ -589,7 +594,10 @@ function NoteView({ page, note, send, asking = [] }: { page: string; note: Footn
         />
       )}
       <textarea
-        ref={textareaKeysRef}
+        ref={(el) => {
+          followUp.current = el;
+          return textareaKeysRef(el);
+        }}
         className="follow-up"
         rows={2}
         value={question}

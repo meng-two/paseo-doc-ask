@@ -36,7 +36,7 @@ import { followUpDirectivesEnabled } from "./chat-toggle";
 import { announceRequest } from "./pending-passages";
 import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
 import { agentModelOf, liveSessionOf, pickedModel, sendToSession, sessionPrompt, startSession } from "./session";
-import { type Message, type NotesActions, publishNotes, refreshNotes } from "./notes-store";
+import { type Message, type NotesActions, publishNotes, refreshNotes, requestFollowUpFocus } from "./notes-store";
 
 /**
  * Footnotes on one agent's messages. Every message row of the agent shares one controller; it
@@ -277,6 +277,7 @@ class ChatController {
     if (!(current?.kind === "pending" && current.note === label)) this.latestRequest++;
     this.set({ message: { kind: "note", title: "", status, answer: null, note: label } });
     this.showSidePanel();
+    requestFollowUpFocus();
     const key = note.meta.anchor?.message;
     if (key) this.revealers.get(key)?.(note.number);
   }

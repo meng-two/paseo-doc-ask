@@ -123,3 +123,25 @@ export function useNotes(): NotesSnapshot | null {
     () => current,
   );
 }
+
+// Each footnote opened (from the list, or by clicking its passage in a document or agent tab)
+// asks the side panel to put the cursor in its follow-up field.
+let followUpFocus = 0;
+const focusListeners = new Set<() => void>();
+
+export function requestFollowUpFocus(): void {
+  followUpFocus++;
+  for (const listener of focusListeners) listener();
+}
+
+export function useFollowUpFocus(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      focusListeners.add(listener);
+      return () => {
+        focusListeners.delete(listener);
+      };
+    },
+    () => followUpFocus,
+  );
+}

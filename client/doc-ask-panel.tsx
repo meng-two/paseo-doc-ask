@@ -84,6 +84,7 @@ import {
   publishNotes,
   publishNotesIfIdle,
   refreshNotes,
+  requestFollowUpFocus,
   withdrawNotes,
 } from "./notes-store";
 import { PathMenu } from "./path-menu";
@@ -549,6 +550,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
       return { kind: "note", title: "", status, answer: null, note: note.label };
     });
     showSidePanel();
+    requestFollowUpFocus();
   }, [showSidePanel]);
 
   /** Rewrites footnote `label`'s bookmark and memo in whichever file defines it. */
@@ -1936,7 +1938,8 @@ export function NoteDetail({
   const riding = (instructions?.notes ?? []).filter((n) => !n.meta.sent && !n.meta.excluded).length;
   const followUpField = useRef<NativeTextInput>(null);
   useEffect(() => {
-    if (focusRequest) followUpField.current?.focus();
+    // After the opened footnote's field has mounted.
+    if (focusRequest) setTimeout(() => followUpField.current?.focus(), 0);
   }, [focusRequest]);
   // Each footnote keeps its own unsent follow-up, across footnotes and tabs.
   useEffect(() => setFollowUpState(draftKey ? (followUpDrafts.get(draftKey) ?? "") : ""), [draftKey]);

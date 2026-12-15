@@ -46,6 +46,8 @@ export interface Message {
   note?: string;
   /** The explain request a pending message waits for, so it can be canceled. */
   requestId?: string;
+  /** Set each time the reader opens the footnote: the panel puts the cursor in its follow-up field. */
+  focus?: number;
 }
 
 /**

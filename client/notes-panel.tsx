@@ -10,7 +10,7 @@ import { openBookmarksPanel } from "./host";
 import { ModelPopover } from "./model-popover";
 import { showAgentTab } from "./session";
 import { NoteTitle } from "./note-title";
-import { type NotesSnapshot, useNotes } from "./notes-store";
+import { type NotesSnapshot, useFollowUpFocus, useNotes } from "./notes-store";
 import { SessionsPopover, useWorkspaceSessions } from "./sessions-popover";
 import {
   defaultModelConfig,
@@ -98,8 +98,8 @@ const RESET_ARM_MS = 3000;
 export function NotesPanel({ theme, layout, workspaceId, navigation }: PluginWorkspacePanelProps) {
   const notes = useNotes();
   const pad = layout.compact ? 12 : 14;
-  // Opening a note from the list puts the cursor in its follow-up field.
-  const [focusRequest, setFocusRequest] = useState(0);
+  // Opening a note (from the list or its passage in a tab) puts the cursor in its follow-up field.
+  const focusRequest = useFollowUpFocus();
   // Each document or agent tab keeps its own list scroll position, and each footnote (질문,
   // 지시, …) opened below it its own detail position, in memory only.
   const scrollKey = notes && notes.workspaceId === workspaceId ? `${workspaceId}
@@ -372,7 +372,6 @@ ${notes?.message?.note ?? ""}`);
           if (sessionAgent) return showAgentTab(workspaceId, sessionAgent);
           if (active) return actions.closeMessage();
           actions.openNote(note.label);
-          setFocusRequest((n) => n + 1);
         }}
       >
         {instruction && actions.toggleSent ? (
