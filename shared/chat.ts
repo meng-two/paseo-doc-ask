@@ -79,13 +79,15 @@ const DIRECTIVES_HEADER =
 export function directivesAttachment(pending: {
   block: string;
   labels: readonly string[];
-  items: readonly unknown[];
+  items: readonly { comment: string }[];
 }): PluginAttachmentItem {
   const text = `${DIRECTIVES_HEADER}\n\n${pending.block}`;
+  // The chip shows the instructions themselves, without a hover.
+  const comments = pending.items.map((item) => item.comment.replace(/\s+/g, " ").trim()).filter(Boolean);
   return {
     id: `directives:${messageKey(text)}`,
     identifier: `${pending.items.length}개`,
-    title: "이전 답변에 대한 지시",
+    title: comments.length ? comments.join(" · ") : "이전 답변에 대한 지시",
     // Paseo opens only http(s) links, so pressing the chip does nothing.
     url: `paseo-doc-ask:directives?labels=${pending.labels.join(",")}`,
     text,

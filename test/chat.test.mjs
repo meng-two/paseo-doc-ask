@@ -213,6 +213,7 @@ test("directivesAttachment carries the header and the block, with an id that fol
   assert.ok(item.text.startsWith("[이전 답변에 대한 사용자 지시]"));
   assert.ok(item.text.endsWith(pending.block));
   assert.equal(item.identifier, "1개");
+  assert.equal(item.title, "예시 필요");
   assert.equal(PluginAttachmentItemSchema.safeParse(item).success, true);
   // Same directives, same chip; any change to what goes out gives a new one.
   assert.equal(directivesAttachment({ ...pending }).id, item.id);
