@@ -13,7 +13,7 @@ Markdown 문서나 에이전트 답변에서 구절을 드래그해 AI에게 설
 ## 설치
 
 ```bash
-paseo plugin add git:nasus1263/paseo-doc-ask
+paseo plugin add git:meng-two/paseo-doc-ask
 ```
 
 데몬에서 플러그인이 켜져 있어야 한다(**Settings → Plugins → Enable plugins**). Paseo `>=0.16.0-beta.2`, 데몬 `PATH`에 npm 필요.
