@@ -28,6 +28,7 @@ export default function contribute(client: PluginClientContext) {
       title: "주석",
       icon: "NotebookPen",
       locations: ["explorer", "workspace"],
+      minWidth: 500,
       Component: withPermissionDialog(NotesPanel),
     }),
     client.addWorkspacePanel({
@@ -35,6 +36,7 @@ export default function contribute(client: PluginClientContext) {
       title: "북마크",
       icon: "Bookmark",
       locations: ["explorer", "workspace"],
+      minWidth: 500,
       Component: BookmarksPanel,
     }),
     client.addScreen({ id: SESSIONS_SCREEN_ID, title: "질문 세션", Component: SessionsScreen }),
