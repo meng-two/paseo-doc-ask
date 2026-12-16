@@ -60,8 +60,8 @@ export default function contribute(client: PluginClientContext) {
     }),
     initChatAnnotations(client),
     installCommentPills(client),
-    // Every Explorer tab, built-in ones included, keeps the right sidebar at least 500px wide.
-    keepExplorerMinWidth(500),
+    // Every Explorer tab, built-in ones included, keeps the right sidebar at least 450px wide.
+    keepExplorerMinWidth(450),
     // Opens the right sidebar (Explorer) whenever an agent tab gets focus while it is closed.
     client.addComposerPillItem({ id: "explorer-on-agent", title: "Explorer 자동 열기", Component: ExplorerOnAgentFocus }),
     // Selections in the agent's pending question card, followed from its composer.
