@@ -11,6 +11,7 @@ import { QuestionCardNotes } from "./client/question-card";
 import { installPermissionPrompts, withPermissionDialog } from "./client/permission-dialog";
 import { SESSIONS_SCREEN_ID, SessionsScreen } from "./client/sessions-screen";
 import { DirectiveAttachments, installChipRemoval } from "./client/directive-attachment";
+import { keepExplorerMinWidth } from "./client/web";
 import { directivesSource } from "./shared/chat";
 
 export default function contribute(client: PluginClientContext) {
@@ -28,7 +29,6 @@ export default function contribute(client: PluginClientContext) {
       title: "주석",
       icon: "NotebookPen",
       locations: ["explorer", "workspace"],
-      minWidth: 500,
       Component: withPermissionDialog(NotesPanel),
     }),
     client.addWorkspacePanel({
@@ -36,7 +36,6 @@ export default function contribute(client: PluginClientContext) {
       title: "북마크",
       icon: "Bookmark",
       locations: ["explorer", "workspace"],
-      minWidth: 500,
       Component: BookmarksPanel,
     }),
     client.addScreen({ id: SESSIONS_SCREEN_ID, title: "질문 세션", Component: SessionsScreen }),
@@ -61,6 +60,8 @@ export default function contribute(client: PluginClientContext) {
     }),
     initChatAnnotations(client),
     installCommentPills(client),
+    // Every Explorer tab, built-in ones included, keeps the right sidebar at least 500px wide.
+    keepExplorerMinWidth(500),
     // Opens the right sidebar (Explorer) whenever an agent tab gets focus while it is closed.
     client.addComposerPillItem({ id: "explorer-on-agent", title: "Explorer 자동 열기", Component: ExplorerOnAgentFocus }),
     // Selections in the agent's pending question card, followed from its composer.

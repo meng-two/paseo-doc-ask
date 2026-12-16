@@ -2242,3 +2242,48 @@ export function swallowEscape(onEscape: () => void): () => void {
   window.addEventListener("keydown", key, true);
   return () => window.removeEventListener("keydown", key, true);
 }
+
+const EXPLORER_SIDEBAR = '[data-testid="workspace-explorer-sidebar"]';
+
+/**
+ * Keeps the desktop Explorer (the right sidebar) at least `px` wide whichever tab it shows. Paseo
+ * offers only a per-panel `minWidth` that lapses when another tab is active, so this sets
+ * `min-width` on the sidebar and on each ancestor exactly as wide as it, up to the frame Paseo
+ * sizes. Depends on Paseo's DOM; when it changes, this silently does nothing.
+ */
+export function keepExplorerMinWidth(px: number): () => void {
+  if (Platform.OS !== "web") return () => {};
+  type Box = {
+    parentElement: Box | null;
+    getBoundingClientRect(): { width: number };
+    style: { minWidth: string };
+  };
+  const value = `${px}px`;
+  const touched = new Set<Box>();
+  let frame = 0;
+  const apply = () => {
+    frame = 0;
+    for (const sidebar of Array.from(document.querySelectorAll(EXPLORER_SIDEBAR)) as unknown as Box[]) {
+      const width = sidebar.getBoundingClientRect().width;
+      if (width === 0) continue; // Hidden.
+      const chain: Box[] = [];
+      for (let box: Box | null = sidebar; box && Math.abs(box.getBoundingClientRect().width - width) < 2; box = box.parentElement) {
+        chain.push(box);
+      }
+      for (const box of chain) {
+        if (box.style.minWidth !== value) box.style.minWidth = value;
+        touched.add(box);
+      }
+    }
+  };
+  const observer = new MutationObserver(() => {
+    if (!frame) frame = requestAnimationFrame(apply);
+  });
+  observer.observe((document as unknown as { body: unknown }).body, { childList: true, subtree: true });
+  apply();
+  return () => {
+    observer.disconnect();
+    if (frame) cancelAnimationFrame(frame);
+    for (const box of touched) if (box.style.minWidth === value) box.style.minWidth = "";
+  };
+}
