@@ -2287,3 +2287,59 @@ export function keepExplorerMinWidth(px: number): () => void {
     for (const box of touched) if (box.style.minWidth === value) box.style.minWidth = "";
   };
 }
+
+const DIFF_MODE_TRIGGER = '[data-testid="changes-diff-status-trigger"]';
+const DIFF_MODE_UNCOMMITTED = '[data-testid="changes-diff-mode-uncommitted"]';
+
+/**
+ * Switches each newly shown 변경사항 panel to 커밋되지 않음. Paseo keeps the mode in memory only,
+ * defaults it to 모든 변경 사항, and offers plugins no way to set it, so this presses the mode menu
+ * and its 커밋되지 않음 item once per menu button it sees. A choice made afterwards stays until the
+ * panel is drawn again. Depends on Paseo's DOM; when it changes, this silently does nothing.
+ */
+export function preferUncommittedChanges(): () => void {
+  if (Platform.OS !== "web") return () => {};
+  type Pressable = { dispatchEvent(event: unknown): boolean; getBoundingClientRect(): { width: number } };
+  const globals = globalThis as unknown as {
+    PointerEvent?: new (type: string, init: object) => unknown;
+    MouseEvent: new (type: string, init: object) => unknown;
+    setTimeout(callback: () => void, ms: number): number;
+  };
+  const press = (element: Pressable) => {
+    const init = { bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 1, pointerType: "mouse", isPrimary: true };
+    const Pointer = globals.PointerEvent ?? globals.MouseEvent;
+    element.dispatchEvent(new Pointer("pointerdown", init));
+    element.dispatchEvent(new globals.MouseEvent("mousedown", init));
+    element.dispatchEvent(new Pointer("pointerup", { ...init, buttons: 0 }));
+    element.dispatchEvent(new globals.MouseEvent("mouseup", { ...init, buttons: 0 }));
+    element.dispatchEvent(new globals.MouseEvent("click", { ...init, buttons: 0 }));
+  };
+  const seen = new WeakSet<object>();
+  let frame = 0;
+  let stopped = false;
+  const pickUncommitted = (triesLeft: number) => {
+    if (stopped) return;
+    const item = document.querySelectorAll(DIFF_MODE_UNCOMMITTED)[0] as unknown as Pressable | undefined;
+    if (item) return press(item);
+    if (triesLeft > 0) globals.setTimeout(() => pickUncommitted(triesLeft - 1), 50);
+  };
+  const check = () => {
+    frame = 0;
+    for (const trigger of Array.from(document.querySelectorAll(DIFF_MODE_TRIGGER)) as unknown as Pressable[]) {
+      if (seen.has(trigger) || trigger.getBoundingClientRect().width === 0) continue;
+      seen.add(trigger);
+      press(trigger);
+      pickUncommitted(20);
+    }
+  };
+  const observer = new MutationObserver(() => {
+    if (!frame) frame = requestAnimationFrame(check);
+  });
+  observer.observe((document as unknown as { body: unknown }).body, { childList: true, subtree: true });
+  check();
+  return () => {
+    stopped = true;
+    observer.disconnect();
+    if (frame) cancelAnimationFrame(frame);
+  };
+}

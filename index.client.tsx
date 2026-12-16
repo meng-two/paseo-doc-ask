@@ -11,7 +11,7 @@ import { QuestionCardNotes } from "./client/question-card";
 import { installPermissionPrompts, withPermissionDialog } from "./client/permission-dialog";
 import { SESSIONS_SCREEN_ID, SessionsScreen } from "./client/sessions-screen";
 import { DirectiveAttachments, installChipRemoval } from "./client/directive-attachment";
-import { keepExplorerMinWidth } from "./client/web";
+import { keepExplorerMinWidth, preferUncommittedChanges } from "./client/web";
 import { directivesSource } from "./shared/chat";
 
 export default function contribute(client: PluginClientContext) {
@@ -62,6 +62,8 @@ export default function contribute(client: PluginClientContext) {
     installCommentPills(client),
     // Every Explorer tab, built-in ones included, keeps the right sidebar at least 450px wide.
     keepExplorerMinWidth(450),
+    // 변경사항 opens on 커밋되지 않음 instead of 모든 변경 사항.
+    preferUncommittedChanges(),
     // Opens the right sidebar (Explorer) whenever an agent or file tab gets focus while it is closed.
     installExplorerAutoOpen(client),
     // Selections in the agent's pending question card, followed from its composer.
