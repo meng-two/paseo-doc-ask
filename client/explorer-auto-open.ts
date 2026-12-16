@@ -1,50 +1,80 @@
-import type { PluginComposerPillItemProps, PluginWorkspaceLayout } from "@getpaseo/plugin/client";
-import { useWorkspaceLayout } from "@getpaseo/plugin/client";
-import { useEffect } from "react";
+import type { PluginClientContext, PluginWorkspaceLayout } from "@getpaseo/plugin/client";
+import { Platform } from "react-native";
 import { BOOKMARKS_PANEL_ID, NOTES_PANEL_ID } from "./host";
 
-/**
- * Shows the Explorer (the right sidebar) each time this agent's tab becomes the focused tab, when
- * it is hidden. Closing the Explorer while on the tab keeps it closed until the next switch. Each
- * time the Explorer appears, its tabs are arranged as `arrangeExplorer` says. Drawn as a composer
- * pill only to be mounted with each visible agent tab; it renders nothing. Skipped on compact
- * layouts, where the Explorer covers the screen.
- */
-export function ExplorerOnAgentFocus({ workspaceId, agentId, layout }: PluginComposerPillItemProps) {
-  const workspace = useWorkspaceLayout(workspaceId);
-  const compact = layout.compact;
+/** Tabs whose gaining focus shows the Explorer. Bare ids are this plugin's panels. */
+const TRIGGER_PANELS = ["paseo/agent", "paseo/file", "doc-ask"];
 
-  useEffect(() => {
-    if (compact) return;
-    let wasFocused = false;
-    let wasVisible = false;
+/**
+ * In every workspace, shows the Explorer (the right sidebar) each time an agent or file tab becomes
+ * the focused tab, when it is hidden. Closing the Explorer while on the tab keeps it closed until
+ * the next switch. Each time the Explorer appears, its tabs are arranged as `arrangeExplorer` says.
+ * Web and desktop only: on a phone the Explorer covers the screen.
+ */
+export function installExplorerAutoOpen(client: PluginClientContext): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const watchers = new Map<string, () => void>();
+  const lifetime = new AbortController();
+
+  const watch = (workspaceId: string) => {
+    if (lifetime.signal.aborted || watchers.has(workspaceId)) return;
+    const workspace = client.workspaceLayout(workspaceId);
+    let lastFocused = workspace.get().focusedTabId;
+    let wasVisible = workspace.get().explorer.visible;
     const check = () => {
-      const focused = isAgentTabFocused(workspace, agentId);
-      if (focused && !wasFocused && !workspace.get().explorer.visible) {
+      const state = workspace.get();
+      const focusedChanged = state.focusedTabId !== lastFocused;
+      lastFocused = state.focusedTabId;
+      if (focusedChanged && !state.explorer.visible && isTriggerFocused(workspace)) {
         try {
           workspace.explorer.show();
         } catch {
           // The workspace left this client; nothing to show.
         }
       }
-      wasFocused = focused;
       const visible = workspace.get().explorer.visible;
       const appeared = visible && !wasVisible;
       // Set first: arranging changes the layout, which calls `check` again.
       wasVisible = visible;
       if (appeared) arrangeExplorer(workspace);
     };
-    check();
-    return workspace.subscribe(check);
-  }, [workspace, agentId, compact]);
+    watchers.set(workspaceId, workspace.subscribe(check));
+  };
+  const unwatch = (workspaceId: string) => {
+    watchers.get(workspaceId)?.();
+    watchers.delete(workspaceId);
+  };
 
-  return null;
+  void (async () => {
+    const { subscription } = await client.paseo.workspaces.list({ subscribe: {} });
+    if (lifetime.signal.aborted) return void subscription.release();
+    lifetime.signal.addEventListener("abort", () => void subscription.release());
+    subscription.subscribe({
+      snapshot: ({ entries }) => {
+        for (const id of [...watchers.keys()]) unwatch(id);
+        for (const workspace of entries) watch(workspace.id);
+      },
+      update: (message) => {
+        if (message.type !== "workspace_update") return;
+        const update = message.payload;
+        if (update.kind === "upsert") return watch(update.workspace.id);
+        unwatch(update.id);
+      },
+    });
+  })().catch((cause: unknown) => {
+    if (!lifetime.signal.aborted) console.error("[doc-ask] Could not follow workspaces", cause);
+  });
+
+  return () => {
+    lifetime.abort();
+    for (const id of [...watchers.keys()]) unwatch(id);
+  };
 }
 
-function isAgentTabFocused(workspace: PluginWorkspaceLayout, agentId: string): boolean {
+function isTriggerFocused(workspace: PluginWorkspaceLayout): boolean {
   const state = workspace.get();
   const tab = state.tabs.find((t) => t.id === state.focusedTabId);
-  return tab?.panelId === "paseo/agent" && tab.params.agentId === agentId;
+  return !!tab && TRIGGER_PANELS.some((p) => samePanel(tab.panelId, p));
 }
 
 /** The Explorer's tabs, in order. Bare ids are this plugin's panels. */
