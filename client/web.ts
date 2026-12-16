@@ -116,6 +116,13 @@ const MARK_COLOR = "rgba(255, 212, 0, 0.38)";
 const COMMENT_COLOR = "rgba(255, 92, 168, 0.28)";
 const HOVER_SLACK = 3;
 
+/** The footnote under the pointer, with the text box it was found in. */
+interface FootnoteHit {
+  number: number;
+  rect: DomRect;
+  overlap?: FootnoteHover["overlap"];
+}
+
 interface HighlightRegistry {
   set(name: string, highlight: unknown): void;
   delete(name: string): void;
@@ -136,6 +143,11 @@ export interface FootnoteHover {
   /** Overlay size, so the tooltip can stay inside it. */
   width: number;
   height: number;
+  /**
+   * Set where an instruction is painted over another footnote's passage: which of the two this
+   * hover shows. The instruction by default; the other one while Shift is held.
+   */
+  overlap?: "instruction" | "other";
 }
 
 export interface PreviewDecorations {
@@ -335,15 +347,17 @@ export function decoratePreview(
     x <= rect.right + HOVER_SLACK &&
     y >= rect.top - HOVER_SLACK &&
     y <= rect.bottom + HOVER_SLACK;
-  const hoverAt = (rect: DomRect, number: number): FootnoteHover => {
+  const hoverAt = (hit: FootnoteHit): FootnoteHover => {
+    const { rect } = hit;
     const box = overlayElement.getBoundingClientRect();
     return {
-      number,
+      number: hit.number,
       left: Math.max(0, rect.left - box.left - 12),
       top: rect.bottom - box.top + 4,
       bottom: box.bottom - rect.top + 4,
       width: box.right - box.left,
       height: box.bottom - box.top,
+      ...(hit.overlap ? { overlap: hit.overlap } : {}),
     };
   };
 
@@ -368,25 +382,36 @@ export function decoratePreview(
   };
   /**
    * The footnote under the point: a superscript first, else a linked highlight. Where highlights
-   * overlap, the shortest passage wins, so one inside a longer passage stays reachable.
+   * of one kind overlap, the shortest passage wins, so one inside a longer passage stays
+   * reachable. Where an instruction overlaps another footnote, the instruction wins, or the
+   * other one when `shift` is held.
    */
-  const footnoteAt = (x: number, y: number): { number: number; rect: DomRect } | null => {
+  const footnoteAt = (x: number, y: number, shift = false): FootnoteHit | null => {
     const exact = superscripts ? superscriptAt(x, y) : null;
     if (exact) return exact;
-    let best: { number: number; rect: DomRect; length: number } | null = null;
+    type Best = { number: number; rect: DomRect; length: number };
+    const best: { instruction: Best | null; other: Best | null } = { instruction: null, other: null };
     for (const mark of painted) {
       if (mark.number === null) continue;
+      const kind = mark.comment ? "instruction" : "other";
       const length = mark.range.toString().length;
-      if (best && best.length <= length) continue;
+      const current = best[kind];
+      if (current && current.length <= length) continue;
       const rects = mark.hoverRange.getClientRects();
       for (let i = 0; i < rects.length; i++) {
         if (within(rects[i], x, y) && !covered(mark.hoverRange, x, y)) {
-          best = { number: mark.number, rect: rects[i], length };
+          best[kind] = { number: mark.number, rect: rects[i], length };
           break;
         }
       }
     }
-    return best && { number: best.number, rect: best.rect };
+    const { instruction, other } = best;
+    if (instruction && other) {
+      const shown = shift ? other : instruction;
+      return { number: shown.number, rect: shown.rect, overlap: shift ? "other" : "instruction" };
+    }
+    const only = instruction ?? other;
+    return only && { number: only.number, rect: only.rect };
   };
   /**
    * Whether something drawn over the text, such as the selection box, is what the point is on.
@@ -399,23 +424,41 @@ export function decoratePreview(
     return !(top.contains(text) || text.contains?.(top));
   };
 
+  // The pointer over the view, so pressing or releasing Shift can switch an overlapped hover.
+  let pointer: { x: number; y: number } | null = null;
   const move: DomListener = (event) => {
-    const hit = footnoteAt(event.clientX, event.clientY);
-    report(hit ? hoverAt(hit.rect, hit.number) : null);
+    pointer = { x: event.clientX, y: event.clientY };
+    const hit = footnoteAt(event.clientX, event.clientY, event.shiftKey === true);
+    report(hit ? hoverAt(hit) : null);
   };
-  const leave: DomListener = () => report(null);
+  const leave: DomListener = () => {
+    pointer = null;
+    report(null);
+  };
+  const shiftKey: DomListener = (event) => {
+    if (event.key !== "Shift" || !pointer) return;
+    const hit = footnoteAt(pointer.x, pointer.y, event.type === "keydown");
+    report(hit ? hoverAt(hit) : null);
+  };
+  window.addEventListener("keydown", shiftKey);
+  window.addEventListener("keyup", shiftKey);
+  // Shift+press on an overlap opens the other footnote; it must not extend the page selection.
+  const press: DomListener = (event) => {
+    if (event.shiftKey && footnoteAt(event.clientX, event.clientY, true)?.overlap) event.preventDefault();
+  };
   // A plain click opens the footnote; a click that ends a drag selection does not.
   const click: DomListener = (event) => {
     if (document.getSelection()?.isCollapsed === false) return;
-    const hit = footnoteAt(event.clientX, event.clientY);
+    const hit = footnoteAt(event.clientX, event.clientY, event.shiftKey === true);
     if (hit) onOpen(hit.number, { x: event.clientX, y: event.clientY });
   };
   root.addEventListener("mousemove", move);
   root.addEventListener("mouseleave", leave);
   const menu: DomListener = (event) => {
-    const hit = onMenu ? footnoteAt(event.clientX, event.clientY) : null;
+    const hit = onMenu ? footnoteAt(event.clientX, event.clientY, event.shiftKey === true) : null;
     if (hit && onMenu?.(hit.number)) event.preventDefault();
   };
+  root.addEventListener("mousedown", press);
   root.addEventListener("click", click);
   root.addEventListener("contextmenu", menu);
 
@@ -457,6 +500,9 @@ export function decoratePreview(
       root.removeEventListener("mouseleave", leave);
       root.removeEventListener("click", click);
       root.removeEventListener("contextmenu", menu);
+      root.removeEventListener("mousedown", press);
+      window.removeEventListener("keydown", shiftKey);
+      window.removeEventListener("keyup", shiftKey);
       window.removeEventListener("keydown", escape, true);
       unpaint();
       unflash();

@@ -1378,6 +1378,13 @@ export function FootnoteTooltip({
       onHoverOut={leave}
     >
       <ScrollView contentContainerStyle={{ padding: 12, gap: 6 }}>
+        {hover.overlap ? (
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+            {hover.overlap === "instruction"
+              ? "질문과 겹친 구절: 지시를 표시 중. Shift를 누른 채 올리거나 클릭하면 질문"
+              : "지시와 겹친 구절: 질문을 표시 중. Shift를 떼면 지시"}
+          </Text>
+        ) : null}
         {note.meta.memo ? (
           <Text style={{ color: theme.colors.foregroundMuted }} numberOfLines={3}>
             메모: {note.meta.memo}
