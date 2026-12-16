@@ -4,6 +4,7 @@ import { chatAnnotationsEnabled, initChatAnnotations, setChatAnnotations } from 
 import { installCommentPills } from "./client/comment-pill";
 import { BookmarksPanel } from "./client/bookmarks-panel";
 import { DocAskPanel } from "./client/doc-ask-panel";
+import { ExplorerOnAgentFocus } from "./client/explorer-on-agent";
 import { BOOKMARKS_PANEL_ID, NOTES_PANEL_ID, setPluginClient } from "./client/host";
 import { NotesPanel } from "./client/notes-panel";
 import { QuestionCardNotes } from "./client/question-card";
@@ -58,6 +59,8 @@ export default function contribute(client: PluginClientContext) {
     }),
     initChatAnnotations(client),
     installCommentPills(client),
+    // Opens the right sidebar (Explorer) whenever an agent tab gets focus while it is closed.
+    client.addComposerPillItem({ id: "explorer-on-agent", title: "Explorer 자동 열기", Component: ExplorerOnAgentFocus }),
     // Selections in the agent's pending question card, followed from its composer.
     client.addComposerItem({ id: "question-card-notes", Component: QuestionCardNotes }),
     // Instructions (the reader's comments) exist only on answers this plugin draws, so they go
