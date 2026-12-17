@@ -15,7 +15,6 @@ import {
   type TextRange,
 } from "../shared/markdown";
 import { findMatches } from "../shared/search";
-import { withoutFollowUpFocus } from "./notes-store";
 import { nearestOccurrence } from "../shared/temp-notes";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
@@ -452,13 +451,10 @@ export function decoratePreview(
   // A plain click opens the footnote; a click that ends a drag selection does not.
   const click: DomListener = (event) => {
     if (document.getSelection()?.isCollapsed === false) return;
+    // A drag released on a passage never opens its footnote: the new-question box is for it.
+    if (pressedAt && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > 4) return;
     const hit = footnoteAt(event.clientX, event.clientY, event.shiftKey === true);
-    if (!hit) return;
-    const open = () => onOpen(hit.number, { x: event.clientX, y: event.clientY });
-    // A drag released on a passage opens it too, but leaves the cursor out of the side panel.
-    const dragged = !!pressedAt && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > 4;
-    if (dragged) withoutFollowUpFocus(open);
-    else open();
+    if (hit) onOpen(hit.number, { x: event.clientX, y: event.clientY });
   };
   root.addEventListener("mousemove", move);
   root.addEventListener("mouseleave", leave);

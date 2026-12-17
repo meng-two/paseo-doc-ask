@@ -334,7 +334,7 @@ chrome.runtime.onMessage.addListener((request: ContentRequest | TranslateRequest
       return true;
     case "note.open":
       openPanel(tabId);
-      pages.get(request.url).openNote(request.label, request.focus ?? true);
+      pages.get(request.url).openNote(request.label);
       return false;
     case "comment.edit":
       void pages

@@ -309,9 +309,9 @@ function describe(note: Footnote): { title: string; body: string } {
     : { title: `각주 ${note.number}`, body: first + memo };
 }
 
-function openNote(note: Footnote, focus = true): void {
+function openNote(note: Footnote): void {
   overlay.hideTip();
-  void send({ type: "note.open", url, label: note.label, focus });
+  void send({ type: "note.open", url, label: note.label });
 }
 
 /** A 지시's own words, without its title and follow-ups. */
@@ -321,12 +321,12 @@ function commentOf(note: Footnote): string {
 }
 
 /** Clicking a 지시 opens it for editing where it is; other footnotes open in the side panel. */
-function clickNote(note: Footnote, focus = true): void {
+function clickNote(note: Footnote): void {
   overlay.hideTip();
   shown = null;
   const entry = note.meta.comment ? placed.find((p) => p.note.label === note.label) : undefined;
   const captured = entry ? captureRange(entry.range.cloneRange()) : null;
-  if (!captured) return openNote(note, focus);
+  if (!captured) return openNote(note);
   getSelection()?.removeAllRanges();
   showBox(captured, note);
 }
@@ -401,16 +401,15 @@ document.addEventListener(
   { passive: true },
 );
 
-// Where the press began, to tell a drag released on a passage from a click on it.
+// Where the press began: a drag released on a passage never opens its footnote.
 let pressedAt: { x: number; y: number } | null = null;
 document.addEventListener("mousedown", (event) => (pressedAt = { x: event.clientX, y: event.clientY }), true);
 
 document.addEventListener("click", (event) => {
   if (overlay.contains(event.target) || !getSelection()?.isCollapsed) return;
+  if (pressedAt && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > 4) return;
   const hit = hitAt(event.clientX, event.clientY);
-  // A drag still opens the footnote, but leaves the cursor where it was instead of the side panel.
-  const dragged = !!pressedAt && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > 4;
-  if (hit) clickNote(hit.note, !dragged);
+  if (hit) clickNote(hit.note);
 });
 
 // --- background events ----------------------------------------------------------------------

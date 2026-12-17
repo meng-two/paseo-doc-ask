@@ -95,7 +95,7 @@ class PageNotes {
     }
   }
 
-  openNote(label: string, focus = true): void {
+  openNote(label: string): void {
     const note = this.notes().find((n) => n.label === label);
     if (!note) return;
     const status = note.meta.comment ? "지시" : `각주 ${note.number}`;
@@ -103,7 +103,7 @@ class PageNotes {
     // they report by toast. A follow-up on this same footnote keeps it.
     const current = this.state.message;
     if (!(current?.kind === "pending" && current.note === label)) this.latestRequest++;
-    this.set({ message: { kind: "note", title: "", status, answer: null, note: label, ...(focus ? { focus: Date.now() } : {}) } });
+    this.set({ message: { kind: "note", title: "", status, answer: null, note: label, focus: Date.now() } });
   }
 
   /** Closed by the reader: an answer arriving later does not reopen it. */
