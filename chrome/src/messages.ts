@@ -70,7 +70,8 @@ export type ContentRequest =
   | { type: "comment"; selection: PageSelection; comment: string; excluded: boolean; images?: PastedImage[] }
   /** Rewrites 지시 `label`; it counts as unsent again. `images` are added to those it has. */
   | { type: "comment.edit"; url: string; label: string; comment: string; excluded: boolean; images?: PastedImage[] }
-  | { type: "note.open"; url: string; label: string }
+  /** `focus: false` opens it without putting the cursor in the follow-up field. */
+  | { type: "note.open"; url: string; label: string; focus?: boolean }
   | { type: "note.exclude"; url: string; label: string }
   | { type: "note.delete"; url: string; label: string };
 
