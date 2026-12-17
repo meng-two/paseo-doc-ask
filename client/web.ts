@@ -1854,7 +1854,17 @@ export function watchChipRemoval(onRemove: (item: PillItem) => void): () => void
   if (Platform.OS !== "web") return () => {};
   const onClick: DomListener = (event) => {
     type Node = { closest?: (selector: string) => Node | null; parentElement?: Node | null; contains?: (other: unknown) => boolean; querySelector?: (selector: string) => Node | null };
-    const button = (event.target as Node | null)?.closest?.('[role="button"], button');
+    // Pressing a chip whose link is the plugin's own would have the desktop app ask to open it
+    // in an external application; the press does nothing instead.
+    const pressed = event.target as Node | null;
+    const own = (pressed?.closest?.(ATTACHMENT_PILL) ? composerChip(pressed.closest(ATTACHMENT_PILL)) : sentChip(pressed)?.item)
+      ?.url.startsWith("paseo-doc-ask:");
+    if (own) {
+      event.preventDefault();
+      event.stopPropagation?.();
+      return;
+    }
+    const button = pressed?.closest?.('[role="button"], button');
     if (!button || button.closest?.(ATTACHMENT_PILL)) return;
     // The remove button sits beside the chip, in the chip's wrapper.
     const pill = button.parentElement?.querySelector?.(ATTACHMENT_PILL);
