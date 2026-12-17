@@ -59,7 +59,7 @@ export function ChatMessage({
   const decorations = useRef<PreviewDecorations | null>(null);
   const [question, setQuestion] = useState<MessageSelection | null>(null);
   const tempTarget = useMemo(() => ({ file: `agent:${agentId}`, scope: key }), [agentId, key]);
-  const { draft, close, focused, typed, attached, open } = useSelectionDraft(content, tempTarget);
+  const { draft, close, focused, typed, attached, strike, open } = useSelectionDraft(content, tempTarget);
   // The session dialog, open after the 세션 button; it seeds the model from this agent's own.
   const [sessionDraft, setSessionDraft] = useState<{
     draft: NonNullable<typeof draft>;
@@ -183,6 +183,7 @@ export function ChatMessage({
             commentLabel="지시"
             nextMessageToggle
             onClose={close}
+            onStrike={strike}
             onComment={async (comment, { excluded, images }) => {
               if (draft.editLabel) {
                 const failure = await controller.editComment(draft.editLabel, comment, excluded, images);

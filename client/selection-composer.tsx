@@ -15,6 +15,7 @@ import { caretToEnd, holdHighlight, keepSelectionOnPress, type PendingPainter, p
  * The box that opens where a selection ends, shared by documents and agent answers: a focused
  * text field (Enter asks the typed text as a question or, when empty, asks for 설명; Ctrl+Enter
  * saves it as the reader's comment, even empty; Ctrl+C when empty copies the selection;
+ * Ctrl+Shift+S when empty strikes the passage out, kept like a 임시 각주 until released;
  * Shift+Enter breaks the line; Esc cancels) and icon buttons: 설명/질문 (routed by whether text is
  * typed), 시각화 and 절대경로, which use the typed text as the request, and saving it as a comment.
  */
@@ -69,6 +70,8 @@ export interface SelectionDraft {
   images?: string[];
   /** Where the passage shows as pending while an answer about it is written. */
   pendingKey?: string;
+  /** Whether the passage is struck out; closing the box keeps it struck. */
+  struck?: boolean;
 }
 
 /** Where 임시 각주 of a view are kept: `file` names the document or agent, `scope` the message. */
@@ -109,6 +112,8 @@ export function useSelectionDraft(
   attached: MutableRefObject<string[]>;
   /** Opens the box on `selection`, such as an instruction to edit. */
   open: (selection: Omit<SelectionDraft, "id">) => void;
+  /** Strikes the open box's passage out, or releases it, and closes the box. */
+  strike: (struck: boolean) => void;
 } {
   const [draft, setDraft] = useState<SelectionDraft | null>(null);
   const focused = useRef(false);
@@ -127,15 +132,18 @@ export function useSelectionDraft(
     const previous = open.current;
     if (previous && !previous.editLabel) {
       const store = tempRef.current;
-      if (submitted) {
+      if (submitted && !previous.struck) {
         if (previous.tempId) store.drop(previous.tempId);
       } else {
+        // A struck passage stays struck after its text is sent; only the sent text goes.
+        const images = submitted ? [] : attached.current;
         store.keep({
           id: previous.tempId ?? newTempNoteId(),
           text: previous.text,
           hint: keptLength(previous.prefix),
-          input: typed.current,
-          ...(attached.current.length ? { images: attached.current } : {}),
+          input: submitted ? "" : typed.current,
+          ...(images.length ? { images } : {}),
+          ...(previous.struck ? { struck: true } : {}),
         });
       }
     }
@@ -189,7 +197,7 @@ export function useSelectionDraft(
   useEffect(() => {
     painter.current = paintTempNotes(container.current, (tempId, selection) => {
       const note = tempRef.current.find(tempId);
-      if (note) replace({ id: ++count.current, ...selection, initial: note.input, images: note.images, tempId });
+      if (note) replace({ id: ++count.current, ...selection, initial: note.input, images: note.images, tempId, struck: note.struck });
     });
     return () => {
       painter.current?.dispose();
@@ -221,7 +229,16 @@ export function useSelectionDraft(
     (selection: Omit<SelectionDraft, "id">) => replace({ id: ++count.current, ...selection }),
     [replace],
   );
-  return { draft, close, discard, closing, settleClose, focused, typed, attached, open: openDraft };
+  const strike = useCallback(
+    (struck: boolean) => {
+      const current = open.current;
+      if (!current || current.editLabel) return;
+      open.current = { ...current, struck };
+      replace(null);
+    },
+    [replace],
+  );
+  return { draft, close, discard, closing, settleClose, focused, typed, attached, open: openDraft, strike };
 }
 
 /** Key events from the text field; on web `nativeEvent` is the DOM keyboard event. */
@@ -252,6 +269,7 @@ export function SelectionComposer({
   onAsk,
   onSession,
   onClose,
+  onStrike,
   closing = false,
   onSettleClose,
 }: {
@@ -291,6 +309,11 @@ export function SelectionComposer({
   onSession?: (text: string, options: { fresh: boolean }) => Promise<boolean> | boolean;
   /** Closes the box; `submitted` once its text was sent. */
   onClose: (submitted?: boolean) => void;
+  /**
+   * Strikes the passage out (Ctrl+Shift+S with nothing typed) or releases it, closing the box.
+   * Absent where struck passages are not kept.
+   */
+  onStrike?: (struck: boolean) => void;
   /** Whether closing waits for the reader to confirm dropping the typed text. */
   closing?: boolean;
   /** The reader's answer to `closing`. */
@@ -414,6 +437,9 @@ export function SelectionComposer({
       if (mod && onComment) void save();
       else if (text.trim()) ask("question");
       else ask("term");
+    } else if (mod && shiftKey && key.toLowerCase() === "s" && !text && attachments.ids.length === 0 && onStrike && !draft.editLabel) {
+      event.preventDefault();
+      onStrike(true);
     } else if (mod && key.toLowerCase() === "c" && !text) {
       // Nothing to copy in the empty field: copy the selected passage instead.
       event.preventDefault();
@@ -590,6 +616,16 @@ export function SelectionComposer({
             align="left"
             filled
             onPress={(event) => void session(shiftHeld(event))}
+          />
+        ) : null}
+        {draft.struck && onStrike ? (
+          <IconButton
+            icon="Strikethrough"
+            label="취소선 해제: 눌러서 이 구절의 취소선과 투명화를 해제한다"
+            theme={theme}
+            align="left"
+            color={theme.colors.accent}
+            onPress={() => onStrike(false)}
           />
         ) : null}
         {draft.tempId ? (

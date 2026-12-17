@@ -1097,7 +1097,7 @@ function PreviewView({
   const content = useRef<View>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const tempTarget = useMemo(() => ({ file: `doc:${documentPath}`, scope: "" }), [documentPath]);
-  const { draft, close, focused, typed, attached, open } = useSelectionDraft(content, tempTarget);
+  const { draft, close, focused, typed, attached, strike, open } = useSelectionDraft(content, tempTarget);
   useSystemLinkClicks(content, body, linkBases, linkBases.at(-1) ?? "");
   const decorations = useRef<ReturnType<typeof decoratePreview> | null>(null);
   const onHoverRef = useRef(onHover);
@@ -1198,6 +1198,7 @@ function PreviewView({
               nextMessageToggle
               nextLabel="다음 질문"
               onClose={close}
+              onStrike={strike}
               onComment={async (comment, { excluded, images }) => {
                 if (draft.editLabel) return onEditComment(draft.editLabel, comment, excluded, images);
                 const picked = anchor();

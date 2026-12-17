@@ -27,7 +27,7 @@ export interface TempNotes {
   /** This scope's notes. */
   notes: TempNote[];
   find(id: string): TempNote | undefined;
-  /** Saves `input` and `images` for the passage, or drops the note when both are empty. */
+  /** Saves `input` and `images` for the passage, or drops the note when both are empty and it is not struck. */
   keep(note: Omit<TempNote, "updatedAt" | "scope">): void;
   drop(id: string): void;
 }
@@ -76,7 +76,7 @@ export function useTempNotes(file: string | null, scope: string): TempNotes {
     notes,
     find: (id) => all.find((n) => n.id === id),
     keep: (note) => {
-      if (!note.input.trim() && !note.images?.length) {
+      if (!note.input.trim() && !note.images?.length && !note.struck) {
         if (all.some((n) => n.id === note.id)) update((list) => removeTempNote(list, note.id));
         return;
       }

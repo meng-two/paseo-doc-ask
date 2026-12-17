@@ -18,6 +18,8 @@ export const tempNoteSchema = z.object({
   input: z.string(),
   /** Images pasted into the box, by stored id. */
   images: z.array(z.string()).optional(),
+  /** Struck out by the reader (Ctrl+Shift+S): painted with a line through, faded. */
+  struck: z.boolean().optional(),
   updatedAt: z.number(),
 });
 export type TempNote = z.output<typeof tempNoteSchema>;

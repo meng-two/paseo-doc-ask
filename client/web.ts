@@ -894,6 +894,8 @@ export interface TempPassage {
   id: string;
   text: string;
   hint: number;
+  /** Struck out: painted with a line through, faded, instead of the held-selection color. */
+  struck?: boolean;
 }
 
 export interface TempPainter {
@@ -1048,7 +1050,11 @@ export function paintPending(container: unknown): PendingPainter {
 }
 
 const TEMP_NAME = "doc-ask-temp-note";
+const STRUCK_NAME = "doc-ask-struck";
+/** A struck passage: crossed out and faded; `::highlight` takes no opacity, so the color fades. */
+const STRUCK_STYLE = "text-decoration: line-through; color: rgba(128, 128, 128, 0.45);";
 let tempHighlight: SharedHighlight | null = null;
+let struckHighlight: SharedHighlight | null = null;
 
 /**
  * Paints 임시 각주 inside `container` in the held-selection color and reports a plain click on
@@ -1063,20 +1069,23 @@ export function paintTempNotes(
   if (Platform.OS !== "web" || !container || !registry || !globals.Highlight) return { set() {}, dispose() {} };
   if (!tempHighlight) {
     const style = document.createElement("style");
-    style.textContent = `::highlight(${TEMP_NAME}) { background-color: ${HELD_COLOR}; }`;
+    style.textContent = `::highlight(${TEMP_NAME}) { background-color: ${HELD_COLOR}; } ::highlight(${STRUCK_NAME}) { ${STRUCK_STYLE} }`;
     document.head.appendChild(style);
     tempHighlight = new globals.Highlight() as unknown as SharedHighlight;
     registry.set(TEMP_NAME, tempHighlight);
+    struckHighlight = new globals.Highlight() as unknown as SharedHighlight;
+    registry.set(STRUCK_NAME, struckHighlight);
   }
   const highlight = tempHighlight;
+  const struck = struckHighlight as SharedHighlight;
   const root = container as DomElement;
   let passages: readonly TempPassage[] = [];
-  let painted: { id: string; range: DomRange }[] = [];
+  let painted: { id: string; range: DomRange; struck?: boolean }[] = [];
   let frame = 0;
   let observer: MutationObserver | null = null;
 
   const unpaint = () => {
-    for (const p of painted) highlight.delete(p.range);
+    for (const p of painted) (p.struck ? struck : highlight).delete(p.range);
     painted = [];
   };
   const paint = () => {
@@ -1084,7 +1093,7 @@ export function paintTempNotes(
     unpaint();
     if (passages.length === 0) return;
     painted = passageRanges(root, passages);
-    for (const p of painted) highlight.add(p.range);
+    for (const p of painted) (p.struck ? struck : highlight).add(p.range);
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(paint);
