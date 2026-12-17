@@ -63,6 +63,7 @@ import {
   type PreviewSearch,
   searchPreview,
   watchFindShortcut,
+  watchFocusShortcut,
   watchShown,
 } from "./web";
 import { stepMatch } from "../shared/search";
@@ -1949,6 +1950,8 @@ export function NoteDetail({
     // After the opened footnote's field has mounted.
     if (focusRequest) setTimeout(() => followUpField.current?.focus(), 0);
   }, [focusRequest]);
+  // Ctrl+Shift+L moves the cursor here from anywhere.
+  useEffect(() => watchFocusShortcut(followUpField), []);
   // Each footnote keeps its own unsent follow-up, across footnotes and tabs.
   useEffect(() => setFollowUpState(draftKey ? (followUpDrafts.get(draftKey) ?? "") : ""), [draftKey]);
 

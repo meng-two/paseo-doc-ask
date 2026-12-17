@@ -681,6 +681,27 @@ export function watchYesNoKeys(onAnswer: (yes: boolean) => void): () => void {
 }
 
 /**
+ * Ctrl+Shift+L (⌘⇧L on macOS) anywhere in the app: focuses `field` while it is on screen. Matches
+ * the physical key, so it also works while a Korean input method is on. Returns the cleanup.
+ */
+export function watchFocusShortcut(field: { current: unknown }): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const key: DomListener = (event) => {
+    if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return;
+    if (event.code !== "KeyL" && event.key?.toLowerCase() !== "l") return;
+    const node = field.current as (DomElement & { focus(): void }) | null;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.right <= rect.left || rect.bottom <= rect.top) return;
+    event.preventDefault();
+    event.stopImmediatePropagation?.();
+    node.focus();
+  };
+  window.addEventListener("keydown", key, true);
+  return () => window.removeEventListener("keydown", key, true);
+}
+
+/**
  * Ctrl+Tab while focus is inside `node`: calls `onToggle` and keeps the key from anything else
  * (Paseo's shortcuts, focus moves). Returns the cleanup.
  */
