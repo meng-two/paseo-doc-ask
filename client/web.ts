@@ -863,6 +863,11 @@ export interface RenderedSelection {
   /** Button position relative to the container's top-left corner. */
   top: number;
   left: number;
+  /**
+   * Top of the selected line under the pointer, relative to the container, when the box opens
+   * below that line: a box opened above it must end above this.
+   */
+  lineTop?: number;
   /** A copy of the selected DOM range, for `holdHighlight` once focus leaves the text. */
   range: unknown;
 }
@@ -1204,10 +1209,19 @@ const settleSelection: DomListener = (event) => {
   const box = root.getBoundingClientRect();
   let x: number;
   let y: number;
+  let lineTop: number | undefined;
   if (event.type === "mouseup") {
-    // Where the drag ended.
+    // Where the drag ended, but below the whole selected line there: a third click at the
+    // same spot (triple-click) must land on the text, not on the box.
     x = event.clientX;
     y = event.clientY + 12;
+    const rects = range.getClientRects();
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (event.clientY < r.top || event.clientY > r.bottom) continue;
+      y = Math.max(y, r.bottom + 4);
+      lineTop = Math.min(lineTop ?? r.top, r.top);
+    }
   } else {
     // Keyboard selection: the end of the selected text.
     const rects = range.getClientRects();
@@ -1221,6 +1235,7 @@ const settleSelection: DomListener = (event) => {
     prefix,
     top: y - box.top,
     left: Math.min(maxLeft, Math.max(0, x - box.left - 8)),
+    ...(lineTop !== undefined ? { lineTop: lineTop - box.top } : {}),
     range: range.cloneRange(),
   });
 };

@@ -56,6 +56,8 @@ export interface SelectionDraft {
   prefix: string;
   top: number;
   left: number;
+  /** Top of the selected line under the pointer; a box opened above ends above it. */
+  lineTop?: number;
   /** The selected DOM range, kept highlighted while the box has focus. */
   range: unknown;
   /** Text to start with: what a reopened 임시 각주 held. */
@@ -457,7 +459,8 @@ export function SelectionComposer({
   // Open below the pointer; when that would leave the container (a chat row clips its
   // content), open above it instead, whichever side has more room.
   const spaceBelow = containerHeight - draft.top;
-  const pointer = draft.top - POINTER_GAP;
+  // Opening above keeps clear of the selected line too, when its top is known.
+  const pointer = draft.lineTop ?? draft.top - POINTER_GAP;
   const above = containerHeight > 0 && height > spaceBelow && pointer > spaceBelow;
   const top = above ? Math.max(0, pointer - 8 - height) : draft.top;
   const width = size?.width ?? BAR_WIDTH;
