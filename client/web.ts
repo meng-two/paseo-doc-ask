@@ -15,6 +15,7 @@ import {
   type TextRange,
 } from "../shared/markdown";
 import { findMatches } from "../shared/search";
+import { withoutFollowUpFocus } from "./notes-store";
 import { nearestOccurrence } from "../shared/temp-notes";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
@@ -443,14 +444,21 @@ export function decoratePreview(
   window.addEventListener("keydown", shiftKey);
   window.addEventListener("keyup", shiftKey);
   // Shift+press on an overlap opens the other footnote; it must not extend the page selection.
+  let pressedAt: { x: number; y: number } | null = null;
   const press: DomListener = (event) => {
+    pressedAt = { x: event.clientX, y: event.clientY };
     if (event.shiftKey && footnoteAt(event.clientX, event.clientY, true)?.overlap) event.preventDefault();
   };
   // A plain click opens the footnote; a click that ends a drag selection does not.
   const click: DomListener = (event) => {
     if (document.getSelection()?.isCollapsed === false) return;
     const hit = footnoteAt(event.clientX, event.clientY, event.shiftKey === true);
-    if (hit) onOpen(hit.number, { x: event.clientX, y: event.clientY });
+    if (!hit) return;
+    const open = () => onOpen(hit.number, { x: event.clientX, y: event.clientY });
+    // A drag released on a passage opens it too, but leaves the cursor out of the side panel.
+    const dragged = !!pressedAt && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > 4;
+    if (dragged) withoutFollowUpFocus(open);
+    else open();
   };
   root.addEventListener("mousemove", move);
   root.addEventListener("mouseleave", leave);

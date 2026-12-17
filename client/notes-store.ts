@@ -129,9 +129,22 @@ export function useNotes(): NotesSnapshot | null {
 let followUpFocus = 0;
 const focusListeners = new Set<() => void>();
 
+let focusSuppressed = false;
+
 export function requestFollowUpFocus(): void {
+  if (focusSuppressed) return;
   followUpFocus++;
   for (const listener of focusListeners) listener();
+}
+
+/** Runs `open` without moving the cursor to the follow-up field, as for a drag ending on a passage. */
+export function withoutFollowUpFocus(open: () => void): void {
+  focusSuppressed = true;
+  try {
+    open();
+  } finally {
+    focusSuppressed = false;
+  }
 }
 
 export function useFollowUpFocus(): number {
