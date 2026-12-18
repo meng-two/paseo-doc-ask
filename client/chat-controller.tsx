@@ -34,6 +34,7 @@ import { DeleteNoteModal, MemoModal, QuestionModal, shortTitle, type Theme } fro
 import { startBookmark } from "./bookmark-mode";
 import { followUpDirectivesEnabled } from "./chat-toggle";
 import { announceRequest } from "./pending-passages";
+import { startRequest } from "./request-status";
 import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
 import { agentModelOf, liveSessionOf, pickedModel, sendToSession, sessionPrompt, startSession } from "./session";
 import { type Message, type NotesActions, publishNotes, refreshNotes, requestFollowUpFocus } from "./notes-store";
@@ -587,25 +588,31 @@ class ChatController {
       if (this.latestRequest === request && current?.kind === "pending") this.set({ message: { ...current, answer: draft } });
     });
     // Clicking the passage while it is answered takes the panel back for this request.
-    announceRequest(() => {
+    const takeBack = () => {
       if (finished) return;
       this.latestRequest = request;
       this.set({ message: pendingMessage(draftSoFar) });
       this.showSidePanel();
-    });
+    };
+    announceRequest(takeBack);
+    // The side panel lists it with a spinner until answered, then marks the answer unread.
+    const listed = startRequest(`agent:${this.agentId}`, { title, ...(note ? { note } : {}), open: takeBack });
     try {
       const result = await work(deps, requestId);
       const sessionField = result.agentId ? { agentId: result.agentId } : {};
       if (result.failure) {
+        listed();
         report({ kind: "failed", title, status: result.failure, answer: result.answer, note, ...sessionField });
         return;
       }
+      listed(result.note);
       report({ kind: "saved", title, status: "각주에 반영했습니다.", answer: result.answer, note: result.note, ...sessionField });
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : String(cause);
       report({ kind: "failed", title, status: `요청 실패: ${reason}`, answer: null, note });
     } finally {
       finished = true;
+      listed();
       stopFollowing();
     }
   }

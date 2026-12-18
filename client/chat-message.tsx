@@ -12,6 +12,7 @@ import { SessionModelModal } from "./model-popover";
 import { focusComposer } from "./host";
 import { useSystemLinkClicks, useResolvedMarkdown } from "./links";
 import { PathMenu } from "./path-menu";
+import { useUnread } from "./request-status";
 import { SelectionComposer, useSelectionDraft } from "./selection-composer";
 import { agentModelOf, showAgentTab } from "./session";
 import {
@@ -144,6 +145,15 @@ export function ChatMessage({
   useEffect(() => {
     decorations.current?.setMarks(marks);
   }, [marks]);
+  // Answers not read yet: a green dot ends their passage in this message.
+  const unreadLabels = useUnread(`agent:${agentId}`);
+  const unreadNumbers = useMemo(() => {
+    const here = new Set(marks.map((mark) => mark.number));
+    return notes.filter((n) => unreadLabels.has(n.label) && here.has(n.number)).map((n) => n.number);
+  }, [marks, notes, unreadLabels]);
+  useEffect(() => {
+    decorations.current?.setUnread(unreadNumbers);
+  }, [unreadNumbers]);
   useEffect(() => controller.noteAnswer(key, text), [controller, key, text]);
   useEffect(
     () => controller.registerRevealer(key, (number) => void decorations.current?.reveal(number)),

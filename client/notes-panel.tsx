@@ -2,7 +2,7 @@ import { type PluginWorkspacePanelProps, useRpc, useSettings, useWorkspace } fro
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { IconButton, type PressState } from "./controls";
 import { bookmarkOnly, onBookmarkOnlyChange, setBookmarkOnly } from "./bookmark-mode";
 import { copyElementId, type FootnoteInstructions, NoteDetail, PromptModal } from "./doc-ask-panel";
@@ -11,6 +11,7 @@ import { ModelPopover } from "./model-popover";
 import { showAgentTab } from "./session";
 import { NoteTitle } from "./note-title";
 import { type NotesSnapshot, useFollowUpFocus, useNotes } from "./notes-store";
+import { markRead, pendingRow, UNREAD_COLOR, usePendingRequests, useRevealTarget, useUnread } from "./request-status";
 import { SessionsPopover, useWorkspaceSessions } from "./sessions-popover";
 import {
   defaultModelConfig,
@@ -151,6 +152,28 @@ ${notes?.message?.note ?? ""}`);
     queryFn: () => findSession({ requestId: pendingRequest! }),
   });
   const currentMessage = notes && notes.workspaceId === workspaceId ? notes.message : null;
+  // Questions still being answered show as rows with a spinner; answers not yet read get a green
+  // dot, until their footnote is shown here.
+  const source = notes && notes.workspaceId === workspaceId ? notes.path : undefined;
+  const pendingRequests = usePendingRequests(source);
+  const unread = useUnread(source);
+  const shownNote = currentMessage && currentMessage.kind !== "pending" ? currentMessage.note : undefined;
+  useEffect(() => {
+    if (source && shownNote !== undefined && unread.has(shownNote)) markRead(source, shownNote);
+  }, [source, shownNote, unread]);
+  // A question asked, and then its answer, scroll the list to their row.
+  const revealTarget = useRevealTarget(source);
+  const revealedSeq = useRef(revealTarget?.seq ?? 0);
+  useEffect(() => {
+    if (!revealTarget || revealTarget.seq <= revealedSeq.current) return;
+    const element = rowViews.current.get(revealTarget.row) as unknown as
+      | { scrollIntoView?: (options: object) => void }
+      | undefined;
+    // The answer's row appears once the notes reload; try again then.
+    if (!element) return;
+    revealedSeq.current = revealTarget.seq;
+    element.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [revealTarget, notes?.notes, pendingRequests]);
   const currentOpenNote =
     currentMessage?.note === undefined || !notes || notes.workspaceId !== workspaceId
       ? undefined
@@ -246,6 +269,7 @@ ${notes?.message?.note ?? ""}`);
       mark: { minWidth: 0, paddingTop: 0, textAlign: "center" as const, lineHeight: 18 },
       body: { flex: 1, minWidth: 0, gap: 2 },
       memo: { color: theme.colors.foregroundMuted, fontSize: 12 },
+      unread: { width: 8, height: 8, borderRadius: 4, backgroundColor: UNREAD_COLOR, marginTop: 6 },
       detailScroll: { flex: 1, minHeight: 0 },
       detail: { padding: pad },
     }),
@@ -325,6 +349,9 @@ ${notes?.message?.note ?? ""}`);
       </View>
     );
   };
+
+  const followUpPending = new Set(pendingRequests.flatMap((request) => (request.note ? [request.note] : [])));
+  const newPending = pendingRequests.filter((request) => !request.note);
 
   const revealRow = (label: string) => {
     const element = rowViews.current.get(label) as unknown as
@@ -461,6 +488,39 @@ ${notes?.message?.note ?? ""}`);
         ) : null}
         {instruction ? null : counts(note)}
         {note.meta.bookmark ? <Icon name="Star" size={13} color={theme.colors.statusWarning} /> : null}
+        {followUpPending.has(note.label) ? (
+          <ActivityIndicator accessibilityLabel="후속 질문 답변 중" size={12} color={theme.colors.foregroundMuted} />
+        ) : unread.has(note.label) ? (
+          <View accessibilityLabel="읽지 않음" style={styles.unread} />
+        ) : null}
+      </Pressable>
+    );
+  };
+
+  /** A question whose answer will be a new footnote: its title with a spinner until it is saved. */
+  const pendingRowView = (request: (typeof pendingRequests)[number]) => {
+    const key = pendingRow(request);
+    return (
+      <Pressable
+        key={key}
+        ref={(view: View | null) => {
+          if (view) rowViews.current.set(key, view);
+          else rowViews.current.delete(key);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="답변 중인 질문 보기"
+        style={({ pressed, hovered }: PressState) => [
+          styles.row,
+          { backgroundColor: pressed ? theme.colors.surface2 : hovered ? theme.colors.surface1 : "transparent" },
+        ]}
+        onPress={() => request.open?.()}
+      >
+        <View style={{ minWidth: 18, alignItems: "flex-end", paddingTop: 2 }}>
+          <ActivityIndicator size={12} color={theme.colors.foregroundMuted} />
+        </View>
+        <View style={styles.body}>
+          <ListTitle title={`**${request.title}**`} theme={theme} />
+        </View>
       </Pressable>
     );
   };
@@ -502,11 +562,12 @@ ${notes?.message?.note ?? ""}`);
           <Text style={styles.sectionLabel}>각주</Text>
           <Text style={styles.sectionCount}>{footnotes.length}개</Text>
         </View>
-        {footnotes.length === 0 ? (
+        {footnotes.length === 0 && newPending.length === 0 ? (
           <Text style={styles.listEmpty}>아직 각주가 없습니다. 텍스트를 선택해 설명이나 질문을 요청하세요.</Text>
         ) : (
           footnotes.map(row)
         )}
+        {newPending.map(pendingRowView)}
         {own.length > 0 ? (
           <>
             <View style={styles.section}>

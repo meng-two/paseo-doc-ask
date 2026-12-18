@@ -13,6 +13,7 @@ import { copyText, Loading, Markdown, Modal, TextInput, useToast } from "@getpas
 import { type MutableRefObject, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { startBookmark } from "./bookmark-mode";
 import { announceRequest } from "./pending-passages";
+import { startRequest, useUnread } from "./request-status";
 import { followUpDirectivesEnabled, onChatSettingsChange, setFollowUpDirectives } from "./chat-toggle";
 import { type TextInput as NativeTextInput, Pressable, ScrollView, Text, View, type ViewStyle } from "react-native";
 import {
@@ -320,12 +321,15 @@ function DocAskViewer(props: PluginFilePanelProps) {
       let draftSoFar: string | null = null;
       let finished = false;
       // Clicking the passage while it is answered takes the panel back for this request.
-      announceRequest(() => {
+      const takeBack = () => {
         if (finished) return;
         latestRequest.current = request;
         setMessage({ kind: "pending", title, status: "AI에게 묻는 중…", answer: draftSoFar, note, requestId });
         showSidePanel();
-      });
+      };
+      announceRequest(takeBack);
+      // The side panel lists it with a spinner until answered, then marks the answer unread.
+      const listed = startRequest(file.path, { title, ...(note ? { note } : {}), open: takeBack });
       const stopFollowing = followAnswer(requestId, (draft) => {
         draftSoFar = draft;
         if (latestRequest.current !== request) return;
@@ -363,6 +367,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
           ...(images?.length ? { images } : {}),
         }));
       } catch (cause) {
+        listed();
         report({ kind: "failed", title, status: `요청 실패: ${messageOf(cause)}`, answer: null, note });
         return;
       } finally {
@@ -437,8 +442,11 @@ function DocAskViewer(props: PluginFilePanelProps) {
       const saved = saving.current.then(saveAndMark);
       saving.current = saved.catch(() => undefined);
       try {
-        report(await saved);
+        const outcome = await saved;
+        listed(outcome.kind === "saved" ? outcome.note : undefined);
+        report(outcome);
       } catch (cause) {
+        listed();
         report(failed(`저장 실패: ${messageOf(cause)}`));
       }
     },
@@ -866,6 +874,11 @@ function DocAskViewer(props: PluginFilePanelProps) {
     }),
     [],
   );
+  const unreadLabels = useUnread(file.path);
+  const unreadNumbers = useMemo(
+    () => (prepared?.notes ?? []).filter((n) => unreadLabels.has(n.label)).map((n) => n.number),
+    [prepared, unreadLabels],
+  );
   snapshotRef.current = {
     owner,
     workspaceId,
@@ -940,6 +953,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
           linkBases={imageBases}
           body={previewBody}
           marks={prepared.marks}
+          unread={unreadNumbers}
           theme={theme}
           compact={layout.compact}
           overlay={root}
@@ -1041,6 +1055,8 @@ interface PreviewProps {
   linkBases: string[];
   body: string;
   marks: Mark[];
+  /** Footnotes whose answers are not read yet: a green dot ends their passage. */
+  unread: number[];
   theme: Theme;
   compact: boolean;
   overlay: RefObject<View | null>;
@@ -1078,6 +1094,7 @@ function PreviewView({
   linkBases,
   body,
   marks,
+  unread,
   theme,
   compact,
   overlay,
@@ -1151,6 +1168,9 @@ function PreviewView({
   useEffect(() => {
     decorations.current?.setMarks(marks);
   }, [marks]);
+  useEffect(() => {
+    decorations.current?.setUnread(unread);
+  }, [unread]);
 
   const finder = useRef<PreviewSearch | null>(null);
   const onSearchCountRef = useRef(onSearchCount);

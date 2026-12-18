@@ -15,6 +15,7 @@ import {
   type TextRange,
 } from "../shared/markdown";
 import { findMatches } from "../shared/search";
+import { UNREAD_COLOR } from "./request-status";
 import { nearestOccurrence } from "../shared/temp-notes";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
@@ -103,7 +104,9 @@ declare const window: DomEvents;
 declare function requestAnimationFrame(callback: () => void): number;
 declare function cancelAnimationFrame(handle: number): void;
 declare class MutationObserver {
-  constructor(callback: () => void);
+  constructor(
+    callback: (records: { target: unknown; addedNodes: Iterable<unknown>; removedNodes: Iterable<unknown> }[]) => void,
+  );
   observe(target: unknown, options: { childList?: boolean; subtree?: boolean; characterData?: boolean }): void;
   disconnect(): void;
 }
@@ -163,7 +166,20 @@ export interface PreviewDecorations {
    * `point` (client coordinates) when given, else below the passage. Null when it is not painted.
    */
   selectionOf(number: number, point?: { x: number; y: number }): RenderedSelection | null;
+  /** Puts a green dot at the end of each of these footnotes' passages: answers not read yet. */
+  setUnread(numbers: readonly number[]): void;
   dispose(): void;
+}
+
+/** The parts of a plain element the unread dots use. */
+interface DotElement {
+  style: Record<string, string>;
+  replaceChildren(...children: unknown[]): void;
+  appendChild(child: unknown): void;
+  remove(): void;
+  contains(node: unknown): boolean;
+  isConnected: boolean;
+  setAttribute(name: string, value: string): void;
 }
 
 const FLASH_COLOR = "rgba(255, 170, 0, 0.75)";
@@ -233,7 +249,13 @@ export function decoratePreview(
   /** A right-click on a footnote; true when it was handled, so the page's menu stays shut. */
   onMenu?: (number: number) => boolean,
 ): PreviewDecorations {
-  const none: PreviewDecorations = { setMarks() {}, reveal: async () => false, selectionOf: () => null, dispose() {} };
+  const none: PreviewDecorations = {
+    setMarks() {},
+    reveal: async () => false,
+    selectionOf: () => null,
+    setUnread() {},
+    dispose() {},
+  };
   if (Platform.OS !== "web" || !container || !overlay) return none;
   const root = container as DomElement;
   const overlayElement = overlay as DomElement;
@@ -241,6 +263,42 @@ export function decoratePreview(
   let marks: readonly Mark[] = [];
   let painted: LocatedMark[] = [];
   let frame = 0;
+  // Unread answers: a dot at the end of each passage, drawn in a layer over the text.
+  let unread: readonly number[] = [];
+  let dots: DotElement | null = null;
+  const drawDots = () => {
+    if (unread.length === 0) {
+      dots?.replaceChildren();
+      return;
+    }
+    const make = (tag: string) => (document as unknown as { createElement(tag: string): DotElement }).createElement(tag);
+    if (!dots) {
+      dots = make("div");
+      dots.setAttribute("aria-hidden", "true");
+      Object.assign(dots.style, { position: "absolute", left: "0", top: "0", width: "0", height: "0", pointerEvents: "none", zIndex: "1" });
+    }
+    if (!dots.isConnected) (root as unknown as DotElement).appendChild(dots);
+    const box = root.getBoundingClientRect();
+    const children: DotElement[] = [];
+    for (const number of unread) {
+      const rects = rangeOf(number)?.getClientRects();
+      const last = rects && rects.length ? rects[rects.length - 1] : null;
+      if (!last) continue;
+      const dot = make("div");
+      Object.assign(dot.style, {
+        position: "absolute",
+        left: `${last.right - box.left - 2}px`,
+        top: `${last.top - box.top - 4}px`,
+        width: "7px",
+        height: "7px",
+        borderRadius: "50%",
+        backgroundColor: UNREAD_COLOR,
+        boxShadow: "0 0 0 1.5px rgba(0, 0, 0, 0.25)",
+      });
+      children.push(dot);
+    }
+    dots.replaceChildren(...children);
+  };
 
   const highlightOf = (mark: LocatedMark) =>
     sharedHighlight(mark.comment ? (mark.sent ? "doc-ask-comment-sent" : "doc-ask-comment") : "doc-ask-mark");
@@ -255,6 +313,7 @@ export function decoratePreview(
     unpaint();
     painted = locateMarks(root, marks);
     for (const mark of painted) highlightOf(mark)?.add(mark.range);
+    drawDots();
     const waiting = afterPaint;
     afterPaint = [];
     for (const run of waiting) run();
@@ -310,7 +369,12 @@ export function decoratePreview(
   let observer: MutationObserver | null = null;
   const observe = (needed: boolean) => {
     if (needed && !observer) {
-      observer = new MutationObserver(schedule);
+      observer = new MutationObserver((records) => {
+        // The dots drawn over the text change the DOM too; only the renderer's changes repaint.
+        const own = (node: unknown) => dots !== null && (node === dots || dots.contains(node));
+        if (records.every((record) => own(record.target) || (record.target === root && [...record.addedNodes, ...record.removedNodes].every(own)))) return;
+        schedule();
+      });
       observer.observe(root, { childList: true, subtree: true, characterData: true });
     } else if (!needed && observer) {
       observer.disconnect();
@@ -342,6 +406,8 @@ export function decoratePreview(
     onHover(null, true);
   };
   window.addEventListener("keydown", escape, true);
+  // A resize moves the text under the dots without changing the DOM.
+  window.addEventListener("resize", schedule as unknown as DomListener);
   const within = (rect: DomRect, x: number, y: number) =>
     x >= rect.left - HOVER_SLACK &&
     x <= rect.right + HOVER_SLACK &&
@@ -469,14 +535,20 @@ export function decoratePreview(
   return {
     setMarks(next) {
       // Nothing painted and nothing to paint: skip the work entirely.
-      if (next.length === 0 && marks.length === 0 && painted.length === 0) return;
+      if (next.length === 0 && marks.length === 0 && painted.length === 0 && unread.length === 0) return;
       marks = next;
-      observe(next.length > 0);
+      observe(next.length > 0 || unread.length > 0);
       schedule();
     },
     reveal(number) {
       if (!frame) return Promise.resolve(revealNow(number));
       return new Promise((resolve) => afterPaint.push(() => resolve(revealNow(number))));
+    },
+    setUnread(next) {
+      if (next.length === unread.length && next.every((n, i) => n === unread[i])) return;
+      unread = next;
+      observe(marks.length > 0 || unread.length > 0);
+      schedule();
     },
     selectionOf(number, point) {
       const mark = painted.find((m) => m.number === number);
@@ -510,6 +582,8 @@ export function decoratePreview(
       window.removeEventListener("keydown", escape, true);
       unpaint();
       unflash();
+      dots?.remove();
+      window.removeEventListener("resize", schedule as unknown as DomListener);
       if (flashTimer) clearTimeout(flashTimer);
       for (const run of afterPaint) run();
       afterPaint = [];
