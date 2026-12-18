@@ -12,7 +12,9 @@ const ELECTRON = join("node_modules", "electron", "dist", "electron.exe");
  * Opens the project's review app on a review list. The app is found in the nearest folder above
  * the list that has tool/review/app. Electron starts detached and without a console: the daemon
  * runs inside Electron with ELECTRON_RUN_AS_NODE, which would make electron.exe a plain Node, and
- * an attached console would show a window that closes the app with it.
+ * an attached console would show a window that closes the app with it. windowsHide must stay off:
+ * it sets SW_HIDE in the startup info, and Windows applies that to the app's first window, so the
+ * review window would stay hidden.
  */
 export async function launchReview({ path, bases }: RpcInput<typeof reviewLaunchRpc>) {
   const list = await findList(path, bases);
@@ -26,7 +28,7 @@ export async function launchReview({ path, bases }: RpcInput<typeof reviewLaunch
   }
   const env: Record<string, string | undefined> = { ...process.env, ELECTRON_NO_ATTACH_CONSOLE: "1" };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(electron, [app, list], { detached: true, stdio: "ignore", windowsHide: true, env });
+  const child = spawn(electron, [app, list], { detached: true, stdio: "ignore", windowsHide: false, env });
   child.on("error", (cause) => console.error("[doc-ask] review app failed to start", cause));
   child.unref();
   return { ok: true, message: `점검 앱을 엽니다: ${list}` };
