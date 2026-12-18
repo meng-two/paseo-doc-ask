@@ -2476,3 +2476,47 @@ export function preferUncommittedChanges(): () => void {
     if (frame) cancelAnimationFrame(frame);
   };
 }
+
+interface DomStyledLink {
+  textContent: string | null;
+  title: string;
+  dataset: Record<string, string | undefined>;
+  style: Record<string, string>;
+}
+
+/**
+ * Draws the links inside `node` whose text is one of `labels` as buttons, also once the Markdown
+ * renders or re-renders them. Only the look changes, so the text (and footnote offsets) stay as
+ * written; clicks are taken by `interceptSystemLinkClicks`. Returns the cleanup; a no-op off the web.
+ */
+export function styleLinksAsButtons(
+  node: unknown,
+  labels: string[],
+  colors: { background: string; foreground: string },
+  title: string,
+): () => void {
+  if (Platform.OS !== "web" || !node || labels.length === 0) return () => {};
+  const root = node as { querySelectorAll(selector: string): Iterable<DomStyledLink> };
+  const wanted = new Set(labels);
+  const apply = () => {
+    for (const link of root.querySelectorAll('a, [role="link"]')) {
+      if (link.dataset.docAskButton || !wanted.has((link.textContent ?? "").replace(/\s+/g, " ").trim())) continue;
+      link.dataset.docAskButton = "1";
+      link.title = title;
+      Object.assign(link.style, {
+        display: "inline-block",
+        padding: "3px 12px",
+        margin: "2px 0",
+        borderRadius: "6px",
+        background: colors.background,
+        color: colors.foreground,
+        textDecoration: "none",
+        fontWeight: "600",
+      });
+    }
+  };
+  apply();
+  const observer = new MutationObserver(apply);
+  observer.observe(node, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}

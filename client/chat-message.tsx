@@ -11,6 +11,7 @@ import { FootnoteTooltip, QuestionModal } from "./doc-ask-panel";
 import { SessionModelModal } from "./model-popover";
 import { focusComposer } from "./host";
 import { useSystemLinkClicks, useResolvedMarkdown } from "./links";
+import { useReviewButtons } from "./review";
 import { PathMenu } from "./path-menu";
 import { useUnread } from "./request-status";
 import { SelectionComposer, useSelectionDraft } from "./selection-composer";
@@ -53,6 +54,7 @@ export function ChatMessage({
   const content = useRef<View>(null);
   const folderBases = useMemo(() => [cwd || root, root], [cwd, root]);
   useSystemLinkClicks(content, body, folderBases, root);
+  useReviewButtons(content, body, folderBases, theme);
   const pathSource = useMemo(
     () => ({ workspaceId: workspaceId ?? null, path: `agent:${agentId}`, document: text, bases: folderBases, root, pendingKey: `agent:${agentId}|${key}` }),
     [workspaceId, agentId, text, folderBases, root, key],

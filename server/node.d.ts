@@ -31,11 +31,21 @@ declare module "node:crypto" {
 }
 
 declare module "node:child_process" {
-  export function spawn(
-    command: string,
-    args: string[],
-    options: { detached: boolean; stdio: "ignore"; windowsVerbatimArguments?: boolean },
-  ): { on(event: "error", listener: (error: unknown) => void): void; unref(): void };
+  export interface SpawnOptions {
+    detached?: boolean;
+    stdio: "ignore";
+    windowsVerbatimArguments?: boolean;
+    windowsHide?: boolean;
+    shell?: boolean;
+    cwd?: string;
+    env?: Record<string, string | undefined>;
+  }
+  export interface ChildProcess {
+    on(event: "error", listener: (error: unknown) => void): void;
+    on(event: "exit", listener: (code: number | null) => void): void;
+    unref(): void;
+  }
+  export function spawn(command: string, args: string[], options: SpawnOptions): ChildProcess;
 }
 
 declare const process: { env: Record<string, string | undefined>; platform: string };

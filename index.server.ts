@@ -1,4 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { launchReview } from "./server/review";
+import { reviewLaunchRpc } from "./shared/review";
 import { commentTools } from "./server/agent-tools";
 import { listWorkspaceBookmarks } from "./server/bookmarks";
 import { readChatNotes, writeChatNotes } from "./server/chat-notes";
@@ -118,6 +120,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(resolveLinksRpc, resolveLinks);
   server.handle(findFoldersRpc, findFolders);
   server.handle(openInSystemRpc, openInSystem);
+server.handle(reviewLaunchRpc, launchReview);
   server.handle(revealInSystemRpc, revealInSystem);
   server.handle(openWithDefaultAppRpc, openWithDefaultApp);
   server.handle(chatNotesReadRpc, readChatNotes);

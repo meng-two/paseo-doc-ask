@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { CHAT_MESSAGE_KIND, ChatMessage, chatMessageSchema } from "./client/chat-message";
+import { REVIEW_MESSAGE_KIND, ReviewMessage, reviewMessageSchema } from "./client/review-message";
 import { chatAnnotationsEnabled, initChatAnnotations, setChatAnnotations } from "./client/chat-toggle";
 import { installCommentPills } from "./client/comment-pill";
 import { BookmarksPanel } from "./client/bookmarks-panel";
@@ -57,6 +58,12 @@ export default function contribute(client: PluginClientContext) {
       version: 1,
       schema: chatMessageSchema,
       Component: ChatMessage,
+    }),
+    client.addTimelineRenderer({
+      kind: REVIEW_MESSAGE_KIND,
+      version: 1,
+      schema: reviewMessageSchema,
+      Component: ReviewMessage,
     }),
     initChatAnnotations(client),
     installCommentPills(client),

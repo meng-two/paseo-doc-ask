@@ -1,7 +1,9 @@
 import { settingsRpc } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { chatSettings, messageKey } from "../shared/chat";
+import { hasReviewLink } from "../shared/review";
 import { CHAT_MESSAGE_KIND } from "./chat-message";
+import { REVIEW_MESSAGE_KIND } from "./review-message";
 
 /**
  * Footnotes on agent conversations are off by default: Paseo's own assistant rows carry
@@ -21,30 +23,35 @@ function emit(): void {
   for (const listener of listeners) listener();
 }
 
+/**
+ * One transformer for assistant answers, so no second one competes for the same rows: with
+ * footnotes on it draws every completed answer; with them off only answers that link a review
+ * list (drawn with those links as buttons), and Paseo keeps its own rows for the rest. It is
+ * registered again on each change so rows already drawn follow the new setting.
+ */
 function apply(next: boolean): void {
   enabled = next;
-  if (next && !removeTransformer && client) {
+  removeTransformer?.();
+  removeTransformer = null;
+  if (client) {
+    const annotate = next;
     removeTransformer = client.addTimelineTransformer({
       id: "doc-ask-assistant",
       query: { itemType: "assistant_message" },
       // Streaming answers keep Paseo's own row; only completed ones are replaced.
-      transform: ({ item, phase }) =>
-        phase === "complete"
-          ? {
-              items: [
-                {
-                  type: "plugin",
-                  kind: CHAT_MESSAGE_KIND,
-                  version: 1,
-                  data: { text: item.text, key: messageKey(item.text) },
-                },
-              ],
-            }
-          : undefined,
+      transform: ({ item, phase }) => {
+        if (phase !== "complete") return undefined;
+        if (annotate) {
+          return {
+            items: [
+              { type: "plugin", kind: CHAT_MESSAGE_KIND, version: 1, data: { text: item.text, key: messageKey(item.text) } },
+            ],
+          };
+        }
+        if (!hasReviewLink(item.text)) return undefined;
+        return { items: [{ type: "plugin", kind: REVIEW_MESSAGE_KIND, version: 1, data: { text: item.text } }] };
+      },
     });
-  } else if (!next && removeTransformer) {
-    removeTransformer();
-    removeTransformer = null;
   }
   emit();
 }
