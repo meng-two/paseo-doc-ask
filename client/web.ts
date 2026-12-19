@@ -1835,7 +1835,7 @@ export function hideTooltip(): void {
 // Hovering attachment chips: in the composer, and in a sent user message
 //
 // WARNING: fragile by design. Paseo's attachment chips take no tooltip or press from plugins, so
-// this reads the app's own markup, checked against Paseo 0.17.4: a composer chip by its test id
+// this reads the app's own markup, checked against Paseo 0.17.4 and its successor: a composer chip by its test id
 // and the attachment in the React props above it; a sent message's chip by its React key
 // (`text:<index>`) and the `attachments` and `agentId` props of the message above it. A release
 // that changes them only loses the chips' panel.
@@ -1879,13 +1879,55 @@ function asItem(value: unknown): PillItem | null {
     : null;
 }
 
-/** The attachment of the composer chip `element`. */
+/**
+ * The attachment of the composer chip `element`. newer Paseo keys the chip's entry
+ * `<pluginId>:<sourceId>:<itemId>` and keeps the attachment itself in an ancestor's props or
+ * hooks, as a `plugin_resource` whose `item` has that id.
+ */
 function composerChip(element: unknown): PillItem | null {
   let fiber = fiberOf(element);
+  let itemId: string | null = null;
   for (let depth = 0; depth < ATTACHMENT_DEPTH && fiber && typeof fiber === "object"; depth += 1) {
-    const item = field(field(field(fiber, "memoizedProps"), "attachment"), "item");
-    if (item) return asItem(item);
+    const props = field(fiber, "memoizedProps");
+    // Before newer Paseo the chip's props held the attachment.
+    const legacy = field(field(props, "attachment"), "item");
+    if (legacy) return asItem(legacy);
+    if (itemId === null) {
+      const key = field(field(props, "entry"), "key");
+      if (typeof key === "string") {
+        const parts = key.split(":");
+        if (parts.length < 3) return null;
+        itemId = parts.slice(2).join(":");
+      }
+    } else {
+      const found = findResource(props, itemId) ?? findInHooks(field(fiber, "memoizedState"), itemId);
+      if (found) return asItem(found);
+    }
     fiber = Reflect.get(fiber, "return");
+  }
+  return null;
+}
+
+/** The `item` of a `plugin_resource` attachment with id `itemId` among `holder`'s values. */
+function findResource(holder: unknown, itemId: string): unknown {
+  if (!holder || typeof holder !== "object") return null;
+  for (const value of Object.values(holder)) {
+    if (!Array.isArray(value)) continue;
+    for (const entry of value) {
+      const item = field(entry, "item");
+      if (field(entry, "kind") === "plugin_resource" && field(item, "id") === itemId) return item;
+    }
+  }
+  return null;
+}
+
+/** `findResource` over a fiber's hook states. */
+function findInHooks(hook: unknown, itemId: string): unknown {
+  for (let count = 0; count < 60 && hook && typeof hook === "object"; count += 1) {
+    const state = field(hook, "memoizedState");
+    const found = Array.isArray(state) ? findResource({ state }, itemId) : findResource(state, itemId);
+    if (found) return found;
+    hook = field(hook, "next");
   }
   return null;
 }
@@ -1984,10 +2026,19 @@ export function watchChipRemoval(onRemove: (item: PillItem) => void): () => void
       return;
     }
     const button = pressed?.closest?.('[role="button"], button');
-    if (!button || button.closest?.(ATTACHMENT_PILL)) return;
-    // The remove button sits beside the chip, in the chip's wrapper.
-    const pill = button.parentElement?.querySelector?.(ATTACHMENT_PILL);
-    if (!pill || button.contains?.(pill)) return;
+    if (!button) return;
+    // newer Paseo: the remove button is the chip's second button, inside the pill. Before, it sat
+    // beside the chip, in the chip's wrapper.
+    const inside = button.closest?.(ATTACHMENT_PILL);
+    let pill: Node | null | undefined;
+    if (inside) {
+      const buttons = (inside as unknown as { querySelectorAll(selector: string): ArrayLike<unknown> }).querySelectorAll('[role="button"], button');
+      if (buttons.length < 2 || buttons[0] === button) return;
+      pill = inside;
+    } else {
+      pill = button.parentElement?.querySelector?.(ATTACHMENT_PILL);
+      if (!pill || button.contains?.(pill)) return;
+    }
     const item = composerChip(pill);
     if (item) onRemove(item);
   };
