@@ -1005,8 +1005,20 @@ export function prepareFootnotes(
         at.push(out.length - 1);
       }
     }
+    // A passage starting at code or emphasis opens before its markup, never inside a code span.
+    const outside = new Map<number, string>();
+    for (const [pos, open] of opens) {
+      let at = pos;
+      for (;;) {
+        const prev = out[at - 1] ?? "";
+        const insideCode = prev === "`" && (out.slice(0, at).match(/`/g)?.length ?? 0) % 2 === 1;
+        if (at > 0 && (insideCode || /[*_~\u2061-\u2064\uF100-\uF8FF]/.test(prev))) at--;
+        else break;
+      }
+      outside.set(at, (outside.get(at) ?? "") + open);
+    }
     let placed = "";
-    for (let i = 0; i < out.length; i++) placed += (opens.get(i) ?? "") + out[i];
+    for (let i = 0; i < out.length; i++) placed += (outside.get(i) ?? "") + out[i];
     return placed;
   };
   let inFence = false;

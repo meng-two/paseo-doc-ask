@@ -409,3 +409,10 @@ test("removeFollowUp takes one follow-up out of a footnote and keeps the rest", 
   assert.equal(removeFollowUp(two, "1", 0), null);
   assert.equal(removeFollowUp(two, "1", 3), null);
 });
+
+test("a reference's passage starting at inline code opens outside the code span", () => {
+  const comments =
+    "[^1]: **설명: A_B**\n\n    a\n\n[^2]: **지시: A_B로 해제** <!-- doc-ask {\"comment\":true} -->\n\n    b\n";
+  const { body } = prepareFootnotes("- ==`A_B`==[^1]로 해제[^2]", comments);
+  assert.equal(body, "- ⁡⁣`A_B`⁤로 해제⁢");
+});
