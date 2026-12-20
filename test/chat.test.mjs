@@ -46,7 +46,7 @@ test("annotateChat stores the anchor and chatMarks highlights only that message"
 
   const { body, marks } = chatMarks(text, "m1", chatNotes(first.comments));
   assert.equal(body, "멱등성은 중요하다. ⁣멱등성⁤!");
-  assert.deepEqual(marks, [{ text: "멱등성", number: 1 }]);
+  assert.deepEqual(marks, [{ text: "멱등성", number: 1, open: 0, close: 0 }]);
   assert.equal(chatMarks(text, "other", chatNotes(first.comments)).body, text);
 });
 
@@ -61,14 +61,30 @@ test("annotateChat keeps overlapping notes", () => {
   );
 });
 
-test("chatMarks highlights the shorter of overlapping passages", () => {
+test("chatMarks paints every overlapping passage, with no number", () => {
   const text = "idp-back 환경변수 추가";
   const at = text.indexOf("환경변수");
   let comments = annotateChat("", text, "m", { from: 0, to: text.length }, "설명", text, "A").comments;
   comments = annotateChat(comments, text, "m", { from: at, to: at + 4 }, "설명", "환경변수", "B").comments;
   const { body, marks } = chatMarks(text, "m", chatNotes(comments));
-  assert.equal(body, "idp-back ⁣환경변수⁤ 추가¹");
-  assert.deepEqual(marks, [{ text: "환경변수", number: 2 }]);
+  assert.equal(body, "⁣idp-back ⁣환경변수⁤ 추가⁤");
+  assert.deepEqual(marks, [
+    { text, number: 1, open: 0, close: 1 },
+    { text: "환경변수", number: 2, open: 1, close: 0 },
+  ]);
+});
+
+test("chatMarks paints overlapping instructions, the longer one too", () => {
+  const text = "목록에서 보관된 것이 빠지기 때문입니다.";
+  const at = text.indexOf("다");
+  let comments = annotateChat("", text, "m", { from: 0, to: text.length }, "지시", text, "A", { comment: true }).comments;
+  comments = annotateChat(comments, text, "m", { from: at, to: at + 1 }, "지시", "다", "B", { comment: true }).comments;
+  const { body, marks } = chatMarks(text, "m", chatNotes(comments));
+  assert.equal(body, "⁡목록에서 보관된 것이 빠지기 때문입니⁡다⁢.⁢");
+  assert.deepEqual(marks.map((m) => [m.text, m.open, m.close]), [
+    [text, 0, 1],
+    ["다", 1, 0],
+  ]);
 });
 
 test("bookmark and memo keep the anchor", () => {
@@ -93,8 +109,8 @@ test("a comment keeps overlapping notes and both stay reachable", () => {
   // overlapping it, with no number.
   assert.equal(body, "⁡⁣멱등성⁤은 중요하다⁢.");
   assert.deepEqual(marks, [
-    { text: "멱등성", number: 1 },
-    { text: "멱등성은 중요하다", number: 2, comment: true },
+    { text: "멱등성", number: 1, open: 0, close: 0 },
+    { text: "멱등성은 중요하다", number: 2, comment: true, open: 0, close: 0 },
   ]);
 });
 
@@ -103,7 +119,7 @@ test("a highlight and an instruction ending at the same place add no number", ()
   let comments = annotateChat("", text, "m", { from: 0, to: 2 }, "설명", "bc", "B").comments;
   comments = annotateChat(comments, text, "m", { from: 1, to: 2 }, "지시", "c", "C", { comment: true }).comments;
   // The instruction ending where the highlight ends adds no number.
-  assert.equal(chatMarks(text, "m", chatNotes(comments)).body, "⁣b⁡c⁤⁢");
+  assert.equal(chatMarks(text, "m", chatNotes(comments)).body, "⁣b⁡c⁢⁤");
 });
 
 test("explanations are numbered first and instructions after them", () => {

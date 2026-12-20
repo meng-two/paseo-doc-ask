@@ -628,7 +628,49 @@ export interface Mark {
   comment?: boolean;
   /** An instruction already sent to the agent: underlined instead of filled. */
   sent?: boolean;
+  /**
+   * Indexes of this mark's opening and closing sentinels among its kind's, in text order. Marks
+   * may overlap or nest, so the k-th opening sentinel need not pair with the k-th closing one.
+   */
+  open?: number;
+  close?: number;
 }
+
+// Private-use characters tagging each sentinel with its mark's index until `orderMarks` strips them.
+const TAG_BASE = 0xf100;
+const TAG = /[\uF100-\uF8FF]/;
+const markTag = (index: number) => String.fromCharCode(TAG_BASE + index);
+/** `inner` wrapped in the sentinels of `marks[index]`, tagged for `orderMarks`. */
+export function wrapMark(inner: string, index: number, comment: boolean): string {
+  const tag = markTag(index);
+  return comment ? COMMENT_OPEN + tag + inner + tag + COMMENT_CLOSE : MARK_OPEN + tag + inner + tag + MARK_CLOSE;
+}
+/** Strips the tags `wrapMark` added, recording each mark's sentinel indexes. */
+export function orderMarks(body: string, marks: Mark[]): string {
+  const opens = { [MARK_OPEN]: 0, [COMMENT_OPEN]: 0 } as Record<string, number>;
+  const closes = { [MARK_CLOSE]: 0, [COMMENT_CLOSE]: 0 } as Record<string, number>;
+  let out = "";
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    const next = body[i + 1] ?? "";
+    if (ch in opens && TAG.test(next)) {
+      const mark = marks[next.charCodeAt(0) - TAG_BASE];
+      if (mark) mark.open = opens[ch]++;
+      out += ch;
+      i++;
+    } else if (TAG.test(ch) && next in closes) {
+      const mark = marks[ch.charCodeAt(0) - TAG_BASE];
+      if (mark) mark.close = closes[next]++;
+      out += next;
+      i++;
+    } else out += ch;
+  }
+  return out;
+}
+
+// Private-use characters standing in for a footnote reference until its passage is found.
+const REF_BASE = 0xe100;
+const REF_END = 0xf000;
 
 // A highlight may contain a single `=` (as in "a = b"), never `==`.
 const INLINE_TOKEN = /==(?=\S)((?:[^=\n]|=(?!=))*?\S)==(\[\^([^\]\s]+)\])?|\[\^([^\]\s]+)\]/g;
@@ -919,6 +961,54 @@ export function prepareFootnotes(
     if (n === undefined) numbers.set(label, (n = numbers.size + 1));
     return n;
   };
+  // A reference without a highlight of its own (its passage overlaps another's highlight) shows
+  // no number either: it becomes a mark over its passage, found from the footnote's title.
+  let lineRefs: string[] = [];
+  const refPlaceholder = (label: string) => {
+    numberOf(label); // numbered in reading order, like the highlights around it
+    return String.fromCharCode(REF_BASE + lineRefs.push(label) - 1);
+  };
+  const placeReferences = (line: string): string => {
+    if (lineRefs.length === 0) return line;
+    const refs = lineRefs;
+    lineRefs = [];
+    let kept = "";
+    const at: number[] = [];
+    const opens = new Map<number, string>();
+    let out = "";
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      const code = line.charCodeAt(i);
+      if (code >= REF_BASE && code < REF_END) {
+        const label = refs[code - REF_BASE];
+        const definition = definitions.get(label);
+        const subject = splitTitle(definition?.content ?? "")?.subject.replace(/…$/, "") ?? "";
+        const needle = [...subject].filter(isKept).join("");
+        const start = needle === "" ? -1 : kept.lastIndexOf(needle);
+        if (start === -1) continue;
+        const instruction = definition?.meta.comment === true;
+        const index =
+          marks.push({
+            text: subject,
+            number: numberOf(label),
+            ...(instruction ? { comment: true } : {}),
+            ...(instruction && definition?.meta.sent === true ? { sent: true } : {}),
+          }) - 1;
+        const [open, close] = wrapMark("\0", index, instruction).split("\0");
+        opens.set(at[start], (opens.get(at[start]) ?? "") + open);
+        out += close;
+        continue;
+      }
+      out += ch;
+      if (isKept(ch) && !TAG.test(ch)) {
+        kept += ch;
+        at.push(out.length - 1);
+      }
+    }
+    let placed = "";
+    for (let i = 0; i < out.length; i++) placed += (opens.get(i) ?? "") + out[i];
+    return placed;
+  };
   let inFence = false;
   const body = bodyLines
     .map((line) => {
@@ -936,36 +1026,37 @@ export function prepareFootnotes(
       return restore(
         masked.replace(
           INLINE_TOKEN,
-          (match, marked: string | undefined, markRef: string | undefined, markLabel: string | undefined, label: string | undefined, offset: number) => {
+          (match, marked: string | undefined, markRef: string | undefined, markLabel: string | undefined, label: string | undefined) => {
             if (marked !== undefined) {
               // References inside a highlight (a comment on part of it) come first in reading
               // order, so they are numbered before the highlight's own reference.
               const inner = marked.replace(INNER_REFERENCE, (ref, innerLabel: string) =>
-                definitions.has(innerLabel) ? superscript(numberOf(innerLabel)) : ref,
+                definitions.has(innerLabel) ? refPlaceholder(innerLabel) : ref,
               );
               const linked = markLabel !== undefined && definitions.has(markLabel);
               const n = linked ? numberOf(markLabel) : null;
               // A reader's instruction is painted like in an agent answer: pink, not yellow.
               const instruction = linked && definitions.get(markLabel)?.meta.comment === true;
               const sent = instruction && definitions.get(markLabel)?.meta.sent === true;
-              marks.push({
-                text: restore(marked.replace(INNER_REFERENCE, "")),
-                number: n,
-                ...(instruction ? { comment: true } : {}),
-                ...(sent ? { sent: true } : {}),
-              });
-              const shown = instruction ? COMMENT_OPEN + inner + COMMENT_CLOSE : MARK_OPEN + inner + MARK_CLOSE;
+              const index =
+                marks.push({
+                  text: restore(marked.replace(INNER_REFERENCE, "")),
+                  number: n,
+                  ...(instruction ? { comment: true } : {}),
+                  ...(sent ? { sent: true } : {}),
+                }) - 1;
+              const shown = wrapMark(inner, index, instruction);
               // A linked highlight shows no number: hovering or clicking it opens the footnote.
               if (markRef === undefined || n !== null) return shown;
               return shown + markRef;
             }
             if (label === undefined || !definitions.has(label)) return match;
-            const adjacent = offset > 0 && masked.slice(0, offset).endsWith("]");
-            return `${adjacent ? "," : ""}${superscript(numberOf(label))}`;
+            return refPlaceholder(label);
           },
         ),
       );
     })
+    .map((line) => placeReferences(line))
     .join("\n")
     .replace(/\s+$/, "");
   for (const label of definitions.keys()) {
@@ -984,7 +1075,7 @@ export function prepareFootnotes(
       ...(passage ? { passage } : {}),
     };
   });
-  return { body, notes, marks };
+  return { body: orderMarks(body, marks), notes, marks };
 }
 
 /** What a footnote unit is: an AI explanation or answer, or the reader's own comment. */

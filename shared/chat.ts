@@ -9,21 +9,18 @@ import { z } from "zod";
 import {
   anchorRange,
   buildFootnote,
-  COMMENT_CLOSE,
-  COMMENT_OPEN,
   type Footnote,
   type FootnotePassage,
   directiveNumbers,
   locateRendered,
-  MARK_CLOSE,
-  MARK_OPEN,
   type Mark,
   type NoteAnchor,
   nextFootnoteLabel,
   prepareFootnotes,
   plainLine,
   setNoteMeta,
-  superscript,
+  orderMarks,
+  wrapMark,
   type TextRange,
 } from "./markdown";
 
@@ -223,83 +220,40 @@ function placedNotes(text: string, key: string, notes: Footnote[]): { note: Foot
 }
 
 /**
- * The passages that can be highlighted, as highlights cannot overlap: shorter passages are
- * chosen first (then earlier ones), so a short passage inside a longer one keeps its highlight.
- */
-function firstOfOverlaps(placed: { note: Footnote; range: TextRange }[]): Set<Footnote> {
-  const highlighted = new Set<Footnote>();
-  const taken: TextRange[] = [];
-  const bySize = [...placed].sort(
-    (a, b) => a.range.to - a.range.from - (b.range.to - b.range.from) || a.range.from - b.range.from || a.note.number - b.note.number,
-  );
-  for (const { note, range } of bySize) {
-    if (taken.some((t) => t.from < range.to && t.to > range.from)) continue;
-    highlighted.add(note);
-    taken.push(range);
-  }
-  return highlighted;
-}
-
-/**
- * Prepares one message for display. AI explanations: each passage is wrapped in the highlight
- * sentinels, with no number: hovering or clicking it opens the footnote. Where passages overlap,
- * the earlier one is highlighted and the others show only their superscript number, so every
- * footnote stays reachable. The reader's instructions are wrapped in their own sentinels, independent of
- * explanations, and get no number; an instruction overlapping an earlier one is reachable from
- * the side panel only.
+ * Prepares one message for display. Each passage is wrapped in sentinels, with no number:
+ * hovering or clicking it opens the footnote. AI explanations and the reader's instructions get
+ * their own sentinels; passages may overlap or nest, so every footnote stays painted and reachable.
  */
 export function chatMarks(text: string, key: string, notes: Footnote[]): { body: string; marks: Mark[] } {
   // Most messages carry no footnote: return the text as is, with one shared empty list.
   if (!notes.some((note) => note.meta.anchor?.message === key)) return { body: text, marks: NO_MARKS };
   const placed = placedNotes(text, key, notes);
-  const explained = placed.filter(({ note }) => !note.meta.comment);
   // An instruction on a footnote's passage is painted in the side panel, not on the answer.
-  const instructed = placed.filter(({ note }) => note.meta.comment && !note.meta.footnote);
-  const highlighted = firstOfOverlaps(explained);
-  const shownInstructions = firstOfOverlaps(instructed);
+  const shown = placed.filter(({ note }) => !note.meta.comment || !note.meta.footnote);
 
-  // Insertions by offset: closing sentinels (with the superscripts of every explanation ending
-  // there, comma-separated so adjacent numbers stay distinct), then opening sentinels.
+  // Insertions by offset: closing sentinels first, then opening ones.
   const opens = new Map<number, string>();
-  const closes = new Map<number, { mark: boolean; numbers: number[]; comment: boolean }>();
-  const closeAt = (offset: number) => {
-    let at = closes.get(offset);
-    if (!at) closes.set(offset, (at = { mark: false, numbers: [], comment: false }));
-    return at;
-  };
-  for (const { note, range } of explained) {
-    const at = closeAt(range.to);
-    // A highlighted explanation shows no number; only those left without a highlight need one.
-    if (!highlighted.has(note)) at.numbers.push(note.number);
-    if (highlighted.has(note)) {
-      at.mark = true;
-      opens.set(range.from, (opens.get(range.from) ?? "") + MARK_OPEN);
-    }
-  }
-  for (const { note, range } of instructed) {
-    if (!shownInstructions.has(note)) continue;
-    closeAt(range.to).comment = true;
-    opens.set(range.from, COMMENT_OPEN + (opens.get(range.from) ?? ""));
-  }
+  const closes = new Map<number, string>();
+  const marks: Mark[] = shown.map(({ note }) => ({
+    text: note.meta.anchor?.quote ?? "",
+    number: note.number,
+    ...(note.meta.comment ? { comment: true } : {}),
+    ...(note.meta.comment && note.meta.sent ? { sent: true } : {}),
+  }));
+  // Outer passages open first and close last, so sentinels at one offset nest.
+  const nested = shown.map((entry, index) => ({ ...entry, index }));
+  nested.sort((a, b) => a.range.from - b.range.from || b.range.to - a.range.to);
+  nested.forEach(({ note, range, index }) => {
+    const [open, close] = wrapMark("\0", index, note.meta.comment === true).split("\0");
+    opens.set(range.from, (opens.get(range.from) ?? "") + open);
+    closes.set(range.to, close + (closes.get(range.to) ?? ""));
+  });
   const offsets = [...new Set([...opens.keys(), ...closes.keys()])].sort((a, b) => b - a);
   let body = text;
   for (const offset of offsets) {
-    const at = closes.get(offset);
-    const closing = at
-      ? (at.mark ? MARK_CLOSE : "") + at.numbers.map(superscript).join(",") + (at.comment ? COMMENT_CLOSE : "")
-      : "";
-    body = body.slice(0, offset) + closing + (opens.get(offset) ?? "") + body.slice(offset);
+    body = body.slice(0, offset) + (closes.get(offset) ?? "") + (opens.get(offset) ?? "") + body.slice(offset);
   }
-  const markOf = ({ note }: { note: Footnote }): Mark => ({ text: note.meta.anchor?.quote ?? "", number: note.number });
-  return {
-    body,
-    marks: [
-      ...explained.filter(({ note }) => highlighted.has(note)).map(markOf),
-      ...instructed
-        .filter(({ note }) => shownInstructions.has(note))
-        .map((entry) => ({ ...markOf(entry), comment: true, ...(entry.note.meta.sent ? { sent: true } : {}) })),
-    ],
-  };
+  return { body: orderMarks(body, marks), marks };
 }
 
 interface QuotedComment {

@@ -154,7 +154,7 @@ test("highlightRange keeps touching markup inside the highlight", () => {
   assert.equal(highlightRange("```\ncode\n```", { from: 4, to: 8 }), null);
 });
 
-test("prepareFootnotes renders references as superscripts and collects notes", () => {
+test("prepareFootnotes hides references and collects notes", () => {
   const text = [
     "One[^b] two[^a][^b] `x[^a]`.",
     "",
@@ -165,7 +165,7 @@ test("prepareFootnotes renders references as superscripts and collects notes", (
     "[^z]: unused",
   ].join("\n");
   const { body, notes } = prepareFootnotes(text);
-  assert.equal(body, "One¹ two²,¹ `x[^a]`.");
+  assert.equal(body, "One two `x[^a]`.");
   assert.deepEqual(notes, [
     { label: "b", number: 1, content: "B", meta: {} },
     { label: "a", number: 2, content: "**A**\n\nbody a", meta: {} },
@@ -180,9 +180,9 @@ test("prepareFootnotes wraps highlights in sentinels and links them to their foo
   const { body, marks, notes } = prepareFootnotes(text, "# 주석\n\n[^1]: note");
   assert.equal(body, "A ⁣멱등성⁤ and ⁣a = b⁤ but `x == y` and ⁣`code`⁤.");
   assert.deepEqual(marks, [
-    { text: "멱등성", number: 1 },
-    { text: "a = b", number: null },
-    { text: "`code`", number: null },
+    { text: "멱등성", number: 1, open: 0, close: 0 },
+    { text: "a = b", number: null, open: 1, close: 1 },
+    { text: "`code`", number: null, open: 2, close: 2 },
   ]);
   // The highlight names the passage of its footnote.
   assert.deepEqual(notes, [{ label: "1", number: 1, content: "note", meta: {}, passage: "멱등성" }]);
@@ -279,6 +279,18 @@ test("a document comment keeps overlapping notes and adds only a reference there
   );
 });
 
+test("a reference overlapping a highlight is painted over its passage, with no number", () => {
+  const doc = "로 관리자 ==승격·한도 해제==[^1] 끝\n";
+  const from = doc.indexOf("해제");
+  const result = annotate(doc, "[^1]: **설명: 승격·한도 해제**\n\n    a\n", { from, to: from + 2 }, "지시", "해제", "b", { comment: true });
+  const { body, marks } = prepareFootnotes(result.doc, result.comments);
+  assert.equal(body, "로 관리자 ⁣승격·한도 ⁡해제⁢⁤ 끝");
+  assert.deepEqual(marks.map((m) => [m.text, m.comment === true]), [
+    ["승격·한도 해제", false],
+    ["해제", true],
+  ]);
+});
+
 test("a document comment on free text is highlighted and marked as a comment", () => {
   const result = annotate("hello world\n", "", { from: 6, to: 11 }, "주석", "world", "좋다", { comment: true });
   assert.equal(result.doc, "hello ==world==[^1]\n");
@@ -293,7 +305,7 @@ test("a document instruction keeps being held back, and once sent is painted as 
   assert.match(result.comments, /^\[\^1\]: \*\*지시: world\*\* <!-- doc-ask \{"comment":true,"excluded":true\} -->/);
   const sent = setNoteMeta(result.comments, "1", { comment: true, sent: true });
   const { marks, notes } = prepareFootnotes(result.doc, sent);
-  assert.deepEqual(marks, [{ text: "world", number: 1, comment: true, sent: true }]);
+  assert.deepEqual(marks, [{ text: "world", number: 1, comment: true, sent: true, open: 0, close: 0 }]);
   assert.equal(notes[0].passage, "world");
 });
 

@@ -448,9 +448,8 @@ export function decoratePreview(
   };
   /**
    * The footnote under the point: a superscript first, else a linked highlight. Where highlights
-   * of one kind overlap, the shortest passage wins, so one inside a longer passage stays
-   * reachable. Where an instruction overlaps another footnote, the instruction wins, or the
-   * other one when `shift` is held.
+   * overlap, the shortest passage wins, so one inside a longer passage stays reachable. Where an
+   * instruction overlaps another footnote, `shift` switches to the other kind's.
    */
   const footnoteAt = (x: number, y: number, shift = false): FootnoteHit | null => {
     const exact = superscripts ? superscriptAt(x, y) : null;
@@ -473,8 +472,11 @@ export function decoratePreview(
     }
     const { instruction, other } = best;
     if (instruction && other) {
-      const shown = shift ? other : instruction;
-      return { number: shown.number, rect: shown.rect, overlap: shift ? "other" : "instruction" };
+      // The shorter passage first, whatever its kind; Shift shows the other one.
+      const instructionFirst = instruction.length <= other.length;
+      const showInstruction = shift ? !instructionFirst : instructionFirst;
+      const shown = showInstruction ? instruction : other;
+      return { number: shown.number, rect: shown.rect, overlap: showInstruction ? "instruction" : "other" };
     }
     const only = instruction ?? other;
     return only && { number: only.number, rect: only.rect };
@@ -916,10 +918,12 @@ function locateMarks(root: DomElement, marks: readonly Mark[]): LocatedMark[] {
 
   const locateKind = (kind: Mark[], opens: DomPoint[], closes: DomPoint[]): LocatedMark[] => {
     if (opens.length === kind.length && closes.length === kind.length) {
-      // The reference follows the close sentinel.
-      return kind.map((mark, k) =>
-        located(nodes, opens[k], closes[k], { ...closes[k], offset: closes[k].offset + 1 }, mark),
-      );
+      // Marks may overlap or nest: each names its own sentinels. The reference follows the close.
+      return kind.map((mark, k) => {
+        const open = opens[mark.open ?? k] ?? opens[k];
+        const close = closes[mark.close ?? k] ?? closes[k];
+        return located(nodes, open, close, { ...close, offset: close.offset + 1 }, mark);
+      });
     }
     const found: LocatedMark[] = [];
     let cursor = 0;

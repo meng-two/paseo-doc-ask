@@ -1403,8 +1403,8 @@ export function FootnoteTooltip({
         {hover.overlap ? (
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
             {hover.overlap === "instruction"
-              ? "질문과 겹친 구절: 지시를 표시 중. Shift를 누른 채 올리거나 클릭하면 질문"
-              : "지시와 겹친 구절: 질문을 표시 중. Shift를 떼면 지시"}
+              ? "질문과 겹친 구절: 지시를 표시 중. Shift를 누른 채 올리거나 클릭하면 질문으로 전환"
+              : "지시와 겹친 구절: 질문을 표시 중. Shift를 누른 채 올리거나 클릭하면 지시로 전환"}
           </Text>
         ) : null}
         {note.meta.memo ? (
