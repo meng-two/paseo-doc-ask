@@ -11,9 +11,9 @@ const MAX_DEPTH = 12;
 const MAX_FILES = 1000;
 
 /**
- * One page of the bookmarked footnotes of every `*.comment.md` under the workspace directory,
- * ordered by when they were bookmarked. Bookmarks made before that time was recorded take their
- * comment file's last change.
+ * One page of the bookmarked footnotes of every `*.comment.md` under the directories of the
+ * workspace's project (all its workspaces, worktrees included), ordered by when they were
+ * bookmarked. Bookmarks made before that time was recorded take their comment file's last change.
  */
 export async function listWorkspaceBookmarks(
   { workspaceId, order, offset, limit }: RpcInput<typeof bookmarksRpc>,
@@ -21,8 +21,17 @@ export async function listWorkspaceBookmarks(
 ) {
   const workspace = paseo.workspaces.ref(workspaceId);
   await workspace.refresh();
-  if (!workspace.directory) throw new Error("워크스페이스 디렉터리를 찾지 못했습니다.");
-  const files = await findCommentFiles(workspace.directory.replace(/[\/]+$/, ""));
+  if (!workspace.projectId) throw new Error("워크스페이스의 프로젝트를 찾지 못했습니다.");
+  const workspaces = await projectWorkspaces(paseo, workspace.projectId);
+  const workspaceIds = new Set(workspaces.map((w) => w.id));
+  workspaceIds.add(workspaceId);
+  const directories = outermost(
+    [workspace.current()?.projectRootPath, ...workspaces.map((w) => w.workspaceDirectory)].filter(
+      (d): d is string => typeof d === "string" && d.length > 0,
+    ),
+  );
+  const files = new Set<string>();
+  for (const directory of directories) for (const file of await findCommentFiles(directory)) files.add(file);
   const items = [];
   for (const file of files) {
     let text: string;
@@ -37,7 +46,7 @@ export async function listWorkspaceBookmarks(
     const changed = new Date((await stat(file)).mtimeMs).toISOString();
     for (const bookmark of bookmarks) items.push({ documentPath, ...bookmark, bookmarkedAt: bookmark.bookmarkedAt ?? changed });
   }
-  // Footnotes and instructions on this workspace's agent conversations.
+  // Footnotes and instructions on the agent conversations of the project's workspaces.
   let agentFiles: string[] = [];
   try {
     agentFiles = (await readdir(notesDirectory(), { withFileTypes: true }))
@@ -63,7 +72,7 @@ export async function listWorkspaceBookmarks(
     } catch {
       continue;
     }
-    if (agent.workspaceId !== workspaceId) continue;
+    if (!agent.workspaceId || !workspaceIds.has(agent.workspaceId)) continue;
     const agentTitle = agent.current()?.title ?? null;
     const changed = new Date((await stat(path)).mtimeMs).toISOString();
     for (const bookmark of bookmarks) {
@@ -74,6 +83,32 @@ export async function listWorkspaceBookmarks(
   const sign = order === "asc" ? 1 : -1;
   items.sort((a, b) => sign * (a.bookmarkedAt < b.bookmarkedAt ? -1 : a.bookmarkedAt > b.bookmarkedAt ? 1 : 0));
   return { items: items.slice(offset, offset + limit), total: items.length };
+}
+
+/** Every workspace of the project, archived ones excluded, background ones included. */
+async function projectWorkspaces(paseo: PluginHandlerContext["paseo"], projectId: string) {
+  const all = [];
+  let cursor: string | undefined;
+  do {
+    const page = await paseo.workspaces.list({
+      filter: { projectId, includeBackground: true },
+      page: { limit: 200, ...(cursor ? { cursor } : {}) },
+    });
+    all.push(...page.entries);
+    cursor = page.pageInfo.hasMore ? (page.pageInfo.nextCursor ?? undefined) : undefined;
+  } while (cursor);
+  return all;
+}
+
+/** `dirs` without trailing slashes, duplicates, or any directory inside another one of them. */
+function outermost(dirs: string[]): string[] {
+  const normal = [...new Set(dirs.map((d) => d.replace(/\\/g, "/").replace(/\/+$/, "")))].sort((a, b) => a.length - b.length);
+  const kept: string[] = [];
+  for (const dir of normal) {
+    const lower = dir.toLowerCase();
+    if (!kept.some((k) => lower === k.toLowerCase() || lower.startsWith(`${k.toLowerCase()}/`))) kept.push(dir);
+  }
+  return kept;
 }
 
 async function findCommentFiles(dir: string, depth = 0, found: string[] = []): Promise<string[]> {

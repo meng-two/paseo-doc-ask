@@ -33,7 +33,7 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
   - Follow-ups can carry the footnote's unused instructions (separate switch). Add, edit, or delete instructions inside a footnote.
   - **북마크만** switch: show only bookmarked items. Drag the list/detail border to resize.
   - Opening a footnote focuses the follow-up box.
-- The **북마크** panel lists bookmarks from documents and this workspace's agent conversations.
+- The **북마크** panel lists bookmarks from documents and agent conversations across the workspace's project (all its workspaces and worktrees).
 - **Right-click** a selection, inline code, or file link: a path menu (open, open beside, open with default app, copy path / relative path, AI path search).
   - **Alt+right-click**: start the AI path search directly.
 - Model settings per role: explainer model and file path search model.

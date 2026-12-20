@@ -21,13 +21,13 @@ const PAGE_SIZE = 20;
 const KIND_ICON: Record<string, string> = { 설명: "Lightbulb", 질문: "CircleHelp", 시각화: "Shapes", 주석: "PenLine", 지시: "PenLine" };
 
 /**
- * The side "북마크" panel: the bookmarked footnotes of every document in the workspace, newest
+ * The side "북마크" panel: the bookmarked footnotes of every document in the workspace's project, newest
  * or oldest first, loaded a page at a time. Choosing one opens its document and shows the
  * footnote there.
  */
 export function BookmarksPanel({ theme, layout, workspaceId }: PluginWorkspacePanelProps) {
   const list = useRpc(bookmarksRpc);
-  const directory = useWorkspace(workspaceId, (workspace) => workspace.directory);
+  const directory = useWorkspace(workspaceId, (workspace) => workspace.projectRootPath);
   const [order, setOrder] = useState<Order>("desc");
   const [state, setState] = useState<
     { items: BookmarkItem[]; total: number; loading: boolean; error: string | null }
@@ -185,7 +185,7 @@ export function BookmarksPanel({ theme, layout, workspaceId }: PluginWorkspacePa
         })}
         {error ? <Text style={styles.danger}>목록을 불러오지 못했습니다: {error}</Text> : null}
         {!loading && !error && total === 0 ? (
-          <Text style={styles.muted}>이 워크스페이스에 북마크한 각주가 없습니다. 주석 패널에서 각주의 ☆를 누르면 여기에 모입니다.</Text>
+          <Text style={styles.muted}>이 프로젝트에 북마크한 각주가 없습니다. 주석 패널에서 각주의 ☆를 누르면 여기에 모입니다.</Text>
         ) : null}
         {loading ? <Text style={styles.muted}>불러오는 중…</Text> : null}
         {!loading && remaining > 0 ? (

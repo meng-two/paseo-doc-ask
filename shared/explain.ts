@@ -236,7 +236,7 @@ export const commentsWriteRpc = defineRpc({
 });
 
 /**
- * One page of the bookmarked footnotes across the workspace's comment files, ordered by when
+ * One page of the bookmarked footnotes across the comment files of the workspace's project, ordered by when
  * they were bookmarked (the comment file's last change for bookmarks older than that record).
  */
 export const bookmarksRpc = defineRpc({
