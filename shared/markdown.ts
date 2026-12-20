@@ -973,6 +973,7 @@ export function prepareFootnotes(
     const refs = lineRefs;
     lineRefs = [];
     let kept = "";
+    let cellStart = 0;
     const at: number[] = [];
     const opens = new Map<number, string>();
     let out = "";
@@ -982,10 +983,14 @@ export function prepareFootnotes(
       if (code >= REF_BASE && code < REF_END) {
         const label = refs[code - REF_BASE];
         const definition = definitions.get(label);
-        const subject = splitTitle(definition?.content ?? "")?.subject.replace(/…$/, "") ?? "";
+        const title = splitTitle(definition?.content ?? "")?.subject ?? "";
+        const cut = title.endsWith("…");
+        const subject = cut ? title.slice(0, -1) : title;
         const needle = [...subject].filter(isKept).join("");
-        const start = needle === "" ? -1 : kept.lastIndexOf(needle);
-        if (start === -1) continue;
+        // The passage ends right at its reference (a cut title names only its start), and never
+        // reaches into an earlier table cell.
+        const start = needle === "" ? -1 : cut ? kept.lastIndexOf(needle) : kept.length - needle.length;
+        if (start < cellStart || kept.slice(start, start + needle.length) !== needle) continue;
         const instruction = definition?.meta.comment === true;
         const index =
           marks.push({
@@ -1000,6 +1005,7 @@ export function prepareFootnotes(
         continue;
       }
       out += ch;
+      if (ch === "|" && line[i - 1] !== "\\") cellStart = kept.length;
       if (isKept(ch) && !TAG.test(ch)) {
         kept += ch;
         at.push(out.length - 1);

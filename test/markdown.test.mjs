@@ -416,3 +416,10 @@ test("a reference's passage starting at inline code opens outside the code span"
   const { body } = prepareFootnotes("- ==`A_B`==[^1]로 해제[^2]", comments);
   assert.equal(body, "- ⁡⁣`A_B`⁤로 해제⁢");
 });
+
+test("a reference's passage ends at the reference and stays inside its table cell", () => {
+  const comments = "[^1]: **설명: A**\n\n    a\n\n[^2]: **지시: L-2** <!-- doc-ask {\"comment\":true} -->\n\n    b\n";
+  const { body, marks } = prepareFootnotes("| L-2 | ==`A`==[^1]로 해제[^2] |", comments);
+  assert.equal(body, "| L-2 | ⁣`A`⁤로 해제 |");
+  assert.deepEqual(marks.map((m) => m.number), [1]);
+});
