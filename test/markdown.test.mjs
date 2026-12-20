@@ -423,3 +423,9 @@ test("a reference's passage ends at the reference and stays inside its table cel
   assert.equal(body, "| L-2 | ⁣`A`⁤로 해제 |");
   assert.deepEqual(marks.map((m) => m.number), [1]);
 });
+
+test("each line's references are placed on that line", () => {
+  const comments = "[^1]: **지시: 루** <!-- doc-ask {\"comment\":true} -->\n\n    a\n\n[^2]: **지시: b** <!-- doc-ask {\"comment\":true} -->\n\n    b\n";
+  const { body } = prepareFootnotes("==a 루[^1]프==\n\nb[^2]", comments);
+  assert.equal(body, "⁣a ⁡루⁢프⁤\n\n⁡b⁢");
+});

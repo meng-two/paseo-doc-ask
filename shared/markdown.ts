@@ -1041,7 +1041,7 @@ export function prepareFootnotes(
       });
       const restore = (text: string) =>
         text.replace(CODE_PLACEHOLDER, (_, index: string) => spans[Number(index)]);
-      return restore(
+      return placeReferences(restore(
         masked.replace(
           INLINE_TOKEN,
           (match, marked: string | undefined, markRef: string | undefined, markLabel: string | undefined, label: string | undefined) => {
@@ -1049,7 +1049,7 @@ export function prepareFootnotes(
               // References inside a highlight (a comment on part of it) come first in reading
               // order, so they are numbered before the highlight's own reference.
               const inner = marked.replace(INNER_REFERENCE, (ref, innerLabel: string) =>
-                definitions.has(innerLabel) ? refPlaceholder(innerLabel) : ref,
+                definitions.has(innerLabel) ? refPlaceholder(innerLabel) : "",
               );
               const linked = markLabel !== undefined && definitions.has(markLabel);
               const n = linked ? numberOf(markLabel) : null;
@@ -1068,13 +1068,14 @@ export function prepareFootnotes(
               if (markRef === undefined || n !== null) return shown;
               return shown + markRef;
             }
-            if (label === undefined || !definitions.has(label)) return match;
+            if (label === undefined) return match;
+            // A reference whose footnote was deleted shows nothing.
+            if (!definitions.has(label)) return "";
             return refPlaceholder(label);
           },
         ),
-      );
+      ));
     })
-    .map((line) => placeReferences(line))
     .join("\n")
     .replace(/\s+$/, "");
   for (const label of definitions.keys()) {
