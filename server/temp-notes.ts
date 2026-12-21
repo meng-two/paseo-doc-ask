@@ -26,3 +26,22 @@ export async function writeTempNotes({ file, notes }: RpcInput<typeof tempNotesW
   await writeFile(path, JSON.stringify({ file, notes }, null, 2), "utf8");
   return {};
 }
+
+const listeners = new Map<string, Set<(notes: TempNote[]) => void>>();
+
+/** Calls `listener` whenever an agent tool changes `file`'s notes. Returns the cleanup. */
+export function listenTempNotes(file: string, listener: (notes: TempNote[]) => void): () => void {
+  let set = listeners.get(file);
+  if (!set) listeners.set(file, (set = new Set()));
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (!set.size) listeners.delete(file);
+  };
+}
+
+/** Writes `notes` for `file` and tells open views, which otherwise keep and rewrite their own copy. */
+export async function replaceTempNotes(file: string, notes: TempNote[]): Promise<void> {
+  await writeTempNotes({ file, notes });
+  for (const listener of listeners.get(file) ?? []) listener(notes);
+}

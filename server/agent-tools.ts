@@ -17,6 +17,7 @@ import {
   splitTitle,
 } from "../shared/markdown";
 import { notesPath } from "./chat-notes";
+import { readTempNotes, replaceTempNotes } from "./temp-notes";
 
 /**
  * Agent tools over the reader's doc-ask footnotes (설명·질문·시각화·주석·지시): read them, mark
@@ -312,7 +313,55 @@ const addTool = defineAgentTool({
     }),
 });
 
+/** The 임시 각주 file of a target, keyed as the side panel keys it. */
+function tempFileOf(target: Target, agent: AgentToolContext["agent"]): string {
+  if (target?.agent && target.doc) throw new Error("target에는 agent와 doc 중 하나만 지정하세요.");
+  if (target?.doc) {
+    const docPath = isAbsolute(target.doc) ? target.doc : resolve(agent.cwd, target.doc);
+    return `doc:${docPath.replace(/\\/g, "/")}`;
+  }
+  return `agent:${target?.agent ?? agent.id}`;
+}
+
+const struckTool = defineAgentTool({
+  name: "comments_struck",
+  title: "List struck passages",
+  description:
+    "List passages the reader struck out (Ctrl+Shift+S) on a document or an agent conversation. Struck passages are NOT in the " +
+    "document or its footnotes; they live only in the side panel. Each item has id, text (the passage as rendered, so Markdown " +
+    "marks may be missing), and hint (rendered characters before it, to pick among repeats). When the reader asks to delete " +
+    "struck passages: find each text in the source, delete it, then call comments_struck_clear with the handled ids.",
+  input: z.object({ target: targetSchema }),
+  execute: ({ target }, { agent }) =>
+    guarded(async () => {
+      const file = tempFileOf(target, agent);
+      const items = (await readTempNotes({ file })).notes
+        .filter((n) => n.struck)
+        .map((n) => ({ id: n.id, text: n.text, hint: n.hint, ...(n.scope ? { scope: n.scope } : {}) }));
+      return { file, count: items.length, items };
+    }),
+});
+
+const struckClearTool = defineAgentTool({
+  name: "comments_struck_clear",
+  title: "Clear struck passages",
+  description:
+    "Remove struck marks (ids from comments_struck) after their passages were deleted from the source, so the side panel stops showing them.",
+  input: z.object({ target: targetSchema, ids: z.array(z.string()).min(1) }),
+  execute: ({ target, ids }, { agent }) =>
+    guarded(async () => {
+      const file = tempFileOf(target, agent);
+      const { notes } = await readTempNotes({ file });
+      const removed = notes.filter((n) => n.struck && ids.includes(n.id)).map((n) => n.id);
+      const missing = ids.filter((id) => !removed.includes(id));
+      if (removed.length) await replaceTempNotes(file, notes.filter((n) => !removed.includes(n.id)));
+      return { removed, ...(missing.length ? { missing } : {}) };
+    }),
+});
+
 export const commentTools: AgentToolDefinition[] = [
+  struckTool,
+  struckClearTool,
   listTool,
   getTool,
   pendingTool,

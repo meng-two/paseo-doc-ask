@@ -22,7 +22,7 @@ import { findFolders, openInSystem, openWithDefaultApp, revealInSystem } from ".
 import { resolveLinks } from "./server/links";
 import { permissionPrompts } from "./server/prompts";
 import { followAnswer } from "./server/stream";
-import { readTempNotes, writeTempNotes } from "./server/temp-notes";
+import { listenTempNotes, readTempNotes, writeTempNotes } from "./server/temp-notes";
 import { readWebNotes, writeWebNotes } from "./server/web-notes";
 import { openWebWorkspace } from "./server/web-workspace";
 import {
@@ -47,7 +47,7 @@ import {
 import { findFoldersRpc, openInSystemRpc, openWithDefaultAppRpc, resolveLinksRpc, revealInSystemRpc } from "./shared/links";
 import { chatNotesReadRpc, chatNotesWriteRpc, chatSettings, directivesSearchRpc } from "./shared/chat";
 import { permissionPromptsStream, permissionRespondRpc } from "./shared/permission";
-import { tempNotesReadRpc, tempNotesWriteRpc } from "./shared/temp-notes";
+import { tempNotesChangedStream, tempNotesReadRpc, tempNotesWriteRpc } from "./shared/temp-notes";
 import { imageLoadRpc, imageSaveRpc } from "./shared/images";
 import { imageReadRpc } from "./shared/visuals";
 import { webNotesReadRpc, webNotesWriteRpc, webWorkspaceRpc } from "./shared/web";
@@ -131,6 +131,10 @@ server.handle(reviewLaunchRpc, launchReview);
   server.handle(imageLoadRpc, loadImage);
   server.handle(tempNotesReadRpc, readTempNotes);
   server.handle(tempNotesWriteRpc, writeTempNotes);
+  server.handle(tempNotesChangedStream, ({ file }, { push, signal }) => {
+    const stop = listenTempNotes(file, (notes) => void push({ notes }));
+    signal.addEventListener("abort", stop, { once: true });
+  });
   server.handle(webNotesReadRpc, readWebNotes);
   server.handle(webNotesWriteRpc, writeWebNotes);
   server.handle(webWorkspaceRpc, openWebWorkspace);

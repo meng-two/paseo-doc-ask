@@ -1,4 +1,4 @@
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
 /**
@@ -35,6 +35,13 @@ export const tempNotesWriteRpc = defineRpc({
   name: "doc-ask.temp-notes.write",
   input: z.object({ file: z.string(), notes: z.array(tempNoteSchema) }),
   output: z.object({}),
+});
+
+/** A file's 임시 각주, sent whenever an agent tool changes them so open views drop what it removed. */
+export const tempNotesChangedStream = defineSubscription({
+  name: "doc-ask.temp-notes.changed",
+  input: z.object({ file: z.string() }),
+  event: z.object({ notes: z.array(tempNoteSchema) }),
 });
 
 /** Replaces the note with the same id, or adds it. */

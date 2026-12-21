@@ -1,6 +1,13 @@
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc, useSubscription } from "@getpaseo/plugin/client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { removeTempNote, type TempNote, tempNotesReadRpc, tempNotesWriteRpc, upsertTempNote } from "../shared/temp-notes";
+import {
+  removeTempNote,
+  type TempNote,
+  tempNotesChangedStream,
+  tempNotesReadRpc,
+  tempNotesWriteRpc,
+  upsertTempNote,
+} from "../shared/temp-notes";
 
 /**
  * 임시 각주 of one file (a document or an agent's conversation), shared by every view of it:
@@ -56,6 +63,14 @@ export function useTempNotes(file: string | null, scope: string): TempNotes {
       entry.listeners.delete(listener);
     };
   }, [file, read]);
+
+  // An agent tool may remove notes (struck passages it deleted); take the server's list so a later save keeps them gone.
+  useSubscription(tempNotesChangedStream, { file: file ?? "" }, ({ notes }) => {
+    if (!file) return;
+    const entry = entryOf(file);
+    entry.notes = notes;
+    for (const notify of entry.listeners) notify();
+  });
 
   const update = useCallback(
     (change: (notes: TempNote[]) => TempNote[]) => {
