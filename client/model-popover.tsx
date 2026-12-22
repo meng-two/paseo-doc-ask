@@ -14,11 +14,15 @@ import {
   type SessionModelConfig,
   sessionModelSettings,
 } from "../shared/explain";
+import { snapshotEntries } from "../shared/provider-snapshot";
 import type { PressState } from "./controls";
 import type { Theme } from "./doc-ask-panel";
 import { watchDismiss } from "./web";
 
 const MODEL_LIST_HEIGHT = 180;
+/** How long the catalog waits for providers still loading, and how often it looks again. */
+const CATALOG_WAIT_MS = 8000;
+const CATALOG_POLL_MS = 500;
 
 interface ThinkingOption {
   id: string;
@@ -89,13 +93,15 @@ function ModelChooser({
     enabled,
     staleTime: 30_000,
     queryFn: async (): Promise<CatalogProvider[]> => {
-      let snapshot = await paseo.providers.snapshot(cwd ? { cwd } : undefined);
-      if (snapshot.entries.some((entry) => entry.enabled && (entry.status === "loading" || !entry.models?.length))) {
-        snapshot = await paseo.providers
-          .waitForReady({ ...(cwd ? { cwd } : {}), timeoutMs: 8000 })
-          .catch(() => snapshot);
+      const read = async () => snapshotEntries(await paseo.providers.snapshot(cwd ? { cwd } : undefined));
+      let entries = await read();
+      // Not `waitForReady`: the app's updates arrive without entries, so it can end too early.
+      const deadline = Date.now() + CATALOG_WAIT_MS;
+      while (entries.some((entry) => entry.enabled && entry.status === "loading") && Date.now() < deadline) {
+        await new Promise<void>((resolve) => setTimeout(() => resolve(), CATALOG_POLL_MS));
+        entries = await read();
       }
-      return snapshot.entries
+      return entries
         .filter((entry) => entry.enabled && entry.status === "ready" && (entry.models?.length ?? 0) > 0)
         .map((entry) => ({
           provider: entry.provider,
