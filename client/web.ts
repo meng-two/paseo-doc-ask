@@ -1980,6 +1980,112 @@ function sentChip(target: unknown): { element: unknown; item: PillItem; agentId:
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Showing a chat message that has no row
+//
+// WARNING: fragile by design. Paseo draws only part of a long chat, and loads only its latest part;
+// plugins get no way to ask for the rest. This does what the chat's own find (Ctrl+F) does, through
+// the props of that component and the app's global host store. Checked against the installed Paseo
+// app of 2026-12; a release that changes them only makes `showChatMessage` report false.
+
+const HOST_STORE = "__paseoHostRuntimeStore";
+/** The page Paseo's find loads around a message: this many entries, the message in the middle. */
+const FIND_PAGE = 40;
+const SHOW_STEP_MS = 100;
+const SHOW_TIMEOUT_MS = 5000;
+
+interface ChatFindProps {
+  agentId: string;
+  serverId: string;
+  /** Every loaded message, drawn or not, as Paseo keeps it (before plugins replace it). */
+  items: { id: string; kind: string; text?: string }[];
+  viewportRef: { current: { scrollToMessage?(id: string): void } | null };
+  /** Draws a loaded message left out of the list, or unfolds the turn it is in. */
+  revealLoadedMessage(id: string): unknown;
+}
+
+function isChatFind(props: unknown, agentId: string): props is ChatFindProps {
+  return (
+    field(props, "agentId") === agentId &&
+    typeof field(props, "serverId") === "string" &&
+    Array.isArray(field(props, "items")) &&
+    typeof field(props, "viewportRef") === "object" &&
+    typeof field(props, "revealLoadedMessage") === "function"
+  );
+}
+
+/**
+ * The props of `agentId`'s chat on screen. React keeps two versions of a component and either may
+ * be the newer one, so both are returned; empty when that chat is not on screen.
+ */
+function chatFindProps(agentId: string): ChatFindProps[] {
+  for (const viewport of document.querySelectorAll(CHAT_VIEWPORT)) {
+    const box = viewport.getBoundingClientRect();
+    if (box.bottom <= box.top) continue;
+    for (let fiber = fiberOf(viewport); fiber; fiber = field(fiber, "return")) {
+      const versions = [field(fiber, "memoizedProps"), field(field(fiber, "alternate"), "memoizedProps")];
+      const found = versions.filter((props) => isChatFind(props, agentId));
+      if (found.length) return found;
+    }
+  }
+  return [];
+}
+
+/**
+ * Brings the latest answer of `agentId` whose text `matches` into its chat, loading that part of
+ * the conversation when needed. `position` finds the answer in the whole conversation; `done` ends
+ * the wait, once the answer's row is there or the reader went elsewhere. Reports whether it ended so.
+ */
+export async function showChatMessage(
+  agentId: string,
+  matches: (text: string) => boolean,
+  position: () => Promise<{ epoch: string; seq: number } | null>,
+  done: () => boolean,
+): Promise<boolean> {
+  if (Platform.OS !== "web") return false;
+  const loadedId = () => {
+    for (const { items } of chatFindProps(agentId)) {
+      for (let i = items.length - 1; i >= 0; i--) {
+        const { id, kind, text } = items[i];
+        if (kind === "assistant_message" && text && matches(text)) return id;
+      }
+    }
+    return null;
+  };
+  const chat = chatFindProps(agentId)[0];
+  if (!chat) return false;
+  let id = loadedId();
+  if (id === null) {
+    const at = await position();
+    if (done()) return true;
+    const store = Reflect.get(globalThis, HOST_STORE) as
+      | { fetchAgentTimeline?(serverId: string, agentId: string, options: object): Promise<unknown> }
+      | undefined;
+    if (!at || !store?.fetchAgentTimeline) return false;
+    await store.fetchAgentTimeline(chat.serverId, agentId, {
+      direction: "before",
+      cursor: { epoch: at.epoch, seq: at.seq + FIND_PAGE / 2 + 1 },
+      limit: FIND_PAGE,
+      projection: "projected",
+      wholeTurns: true,
+      mergeWindow: true,
+    });
+  }
+  for (const end = Date.now() + SHOW_TIMEOUT_MS; Date.now() < end; ) {
+    if (done()) return true;
+    id ??= loadedId();
+    if (id !== null) {
+      // Each does nothing until it can: the row is drawn first, then scrolled to.
+      for (const { revealLoadedMessage, viewportRef } of chatFindProps(agentId)) {
+        revealLoadedMessage(id);
+        viewportRef.current?.scrollToMessage?.(id);
+      }
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, SHOW_STEP_MS));
+  }
+  return done();
+}
+
 interface MovableElement {
   parentElement: MovableElement | null;
   nextSibling: unknown;

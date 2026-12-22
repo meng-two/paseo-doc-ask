@@ -6,6 +6,7 @@ import {
   anchorRange,
   annotateChat,
   answerAges,
+  answerSeq,
   chatMarks,
   chatNotes,
   chatNotesAgentId,
@@ -355,6 +356,17 @@ test("answerAges counts user messages after each answer", () => {
     ["A", "B", "C", "D"].map((text) => ages.get(messageKey(text))),
     [3, 2, 2, 1],
   );
+});
+
+test("answerSeq finds the latest answer with a key, and only answers", () => {
+  const entries = [
+    { item: { type: "assistant_message", text: "A" }, seqEnd: 1 },
+    { item: { type: "user_message", text: "B" }, seqEnd: 2 },
+    { item: { type: "assistant_message", text: "A" }, seqEnd: 5 },
+    { item: { type: "tool_call" }, seqEnd: 6 },
+  ];
+  assert.equal(answerSeq(entries, messageKey("A")), 5);
+  assert.equal(answerSeq(entries, messageKey("B")), null);
 });
 
 test("an empty comment sends only its quoted passage", () => {

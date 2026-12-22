@@ -517,6 +517,18 @@ export function answerAges(timeline: readonly { type: string; text?: string }[])
   return ages;
 }
 
+/** Where the latest answer with message key `key` ends among timeline `entries`; null when it is not there. */
+export function answerSeq(
+  entries: readonly { item: { type: string; text?: string }; seqEnd: number }[],
+  key: string,
+): number | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const { item, seqEnd } = entries[i];
+    if (item.type === "assistant_message" && item.text && messageKey(item.text) === key) return seqEnd;
+  }
+  return null;
+}
+
 /** Marks footnotes `labels` in `comments` as sent to the agent. */
 export function markSent(comments: string, labels: readonly string[]): string {
   for (const note of chatNotes(comments)) {

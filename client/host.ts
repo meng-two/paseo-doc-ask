@@ -1,4 +1,5 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { answerSeq } from "../shared/chat";
 import { explainStream } from "../shared/explain";
 
 /** The panel id of the side "주석" panel. */
@@ -21,6 +22,23 @@ export async function recentTimeline(agentId: string, limit: number): Promise<{ 
   if (!client) return [];
   const page = await client.paseo.agents.ref(agentId).timeline.refetch({ direction: "tail", limit, projection: "projected" });
   return page.entries.map((entry) => entry.item);
+}
+
+/** How many timeline entries one step of `answerPosition` reads. */
+const ANSWER_SEARCH_PAGE = 500;
+
+/** Where the answer with message key `key` is in the agent's whole timeline; null when it is not there. */
+export async function answerPosition(agentId: string, key: string): Promise<{ epoch: string; seq: number } | null> {
+  if (!client) return null;
+  const { timeline } = client.paseo.agents.ref(agentId);
+  const options = { limit: ANSWER_SEARCH_PAGE, projection: "projected" } as const;
+  let page = await timeline.refetch({ direction: "tail", ...options });
+  for (;;) {
+    const seq = answerSeq(page.entries, key);
+    if (seq !== null) return { epoch: page.epoch, seq };
+    if (!page.hasOlder || !page.startCursor) return null;
+    page = await timeline.refetch({ direction: "before", cursor: page.startCursor, ...options });
+  }
 }
 
 /** How far back the latest user message is looked for. */

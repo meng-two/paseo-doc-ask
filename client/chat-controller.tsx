@@ -11,6 +11,7 @@ import {
   commentOnFootnote,
   type DirectiveEntry,
   markSent,
+  messageKey,
   sentDirectives,
   unsentComments,
   unsentDirectives,
@@ -36,9 +37,10 @@ import { startBookmark } from "./bookmark-mode";
 import { followUpDirectivesEnabled } from "./chat-toggle";
 import { announceRequest } from "./pending-passages";
 import { startRequest } from "./request-status";
-import { followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
+import { answerPosition, followAnswer, newRequestId, openNotesPanel, recentTimeline } from "./host";
 import { agentModelOf, liveSessionOf, pickedModel, sendToSession, sessionPrompt, startSession } from "./session";
 import { type Message, type NotesActions, publishNotes, refreshNotes, requestFollowUpFocus } from "./notes-store";
+import { showChatMessage } from "./web";
 
 /**
  * Footnotes on one agent's messages. Every message row of the agent shares one controller; it
@@ -85,6 +87,8 @@ export interface MessageSelection {
 const TIMELINE_LOOKBACK = 500;
 /** How long footnote and answer changes settle before the turns are read again. */
 const AGES_DELAY_MS = 300;
+/** How long a row just brought into the chat settles before its footnote is scrolled to. */
+const ROW_SETTLE_MS = 150;
 
 const MODE_LABEL: Record<AskMode, string> = { term: "설명", question: "질문", visual: "시각화", path: "절대경로" };
 
@@ -281,7 +285,34 @@ class ChatController {
     this.showSidePanel();
     requestFollowUpFocus();
     const key = note.meta.anchor?.message;
-    if (key) this.revealers.get(key)?.(note.number);
+    if (key) void this.reveal(key, note.number);
+  }
+
+  /** The newest jump; an older one still loading its answer gives up. */
+  private latestJump = 0;
+
+  /** Scrolls to footnote `number` on answer `key`, first bringing the answer into the chat if it has no row. */
+  private async reveal(key: string, number: number): Promise<void> {
+    const jump = ++this.latestJump;
+    const shown = this.revealers.get(key);
+    if (shown) return shown(number);
+    const replaced = () => this.latestJump !== jump;
+    try {
+      const found = await showChatMessage(
+        this.agentId,
+        (text) => messageKey(text) === key,
+        () => answerPosition(this.agentId, key),
+        () => replaced() || this.revealers.has(key),
+      );
+      if (found) await new Promise<void>((resolve) => setTimeout(resolve, ROW_SETTLE_MS));
+      if (replaced()) return;
+      const reveal = this.revealers.get(key);
+      if (reveal) reveal(number);
+      else this.deps?.toast.error("이 항목이 달린 답변을 대화에서 찾지 못했습니다.");
+    } catch (cause) {
+      console.error("[doc-ask] Could not load the answer", cause);
+      if (!replaced()) this.deps?.toast.error("이 항목이 달린 답변을 불러오지 못했습니다.");
+    }
   }
 
   openNoteByNumber(number: number): void {
