@@ -305,7 +305,7 @@ export function SelectionComposer({
   onAsk: (mode: AskMode, text: string | undefined, images: string[]) => Promise<unknown> | void;
   /**
    * Hands the passage and the typed text to an agent session (세션): the view's current one, or a
-   * new one when `fresh` (Shift+click). Resolves true when the box can close. Absent where there
+   * new one when `fresh` (the default; Shift+click turns it off). Resolves true when the box can close. Absent where there
    * are no sessions.
    */
   onSession?: (text: string, options: { fresh: boolean }) => Promise<boolean> | boolean;
@@ -614,11 +614,11 @@ export function SelectionComposer({
         {onSession && !draft.editLabel ? (
           <IconButton
             icon="MessageSquarePlus"
-            label="세션: 이 구절과 입력한 내용을, 여기서 마지막으로 만든 세션 에이전트에게 보낸다. 세션이 없거나 사라졌으면 새로 만든다. Shift+클릭: 항상 새 세션에 보낸다. 구절에 세션 항목이 남고, 누르면 그 세션으로 이동한다"
+            label="세션: 이 구절과 입력한 내용을 새 세션 에이전트에게 보낸다. Shift+클릭: 여기서 마지막으로 만든 세션 에이전트에게 보낸다(없거나 사라졌으면 새로 만든다). 구절에 세션 항목이 남고, 누르면 그 세션으로 이동한다"
             theme={theme}
             align="left"
             filled
-            onPress={(event) => void session(shiftHeld(event))}
+            onPress={(event) => void session(!shiftHeld(event))}
           />
         ) : null}
         {draft.struck && onStrike ? (

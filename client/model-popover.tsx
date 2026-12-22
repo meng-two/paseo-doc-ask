@@ -704,7 +704,7 @@ export function SessionModelModal({
 }: {
   /** The selected passage; null while closed. */
   passage: string | null;
-  /** Which radio starts selected: Shift+click picks a new session. */
+  /** Which radio starts selected: a new session, unless Shift+clicked. */
   defaultFresh: boolean;
   initial?: SessionModelConfig | null;
   workspaceId: string;
