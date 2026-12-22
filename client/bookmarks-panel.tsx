@@ -3,6 +3,7 @@ import { type PluginWorkspacePanelProps, useRpc, useWorkspace } from "@getpaseo/
 import { Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { ownerAgentId } from "../shared/chat";
 import { bookmarksRpc } from "../shared/explain";
 import { splitTitle } from "../shared/markdown";
 import { IconButton, type PressState } from "./controls";
@@ -206,7 +207,8 @@ export function BookmarksPanel({ theme, layout, workspaceId }: PluginWorkspacePa
 
 /** Opens the agent's tab and shows footnote `label` in the side panel once its view is ready. */
 function openAgentNote(workspaceId: string, agentId: string, label: string): void {
-  showAgentTab(workspaceId, agentId);
+  // A subagent's tab cannot be opened by plugins: its parent's is shown.
+  showAgentTab(workspaceId, ownerAgentId(agentId));
   let tries = 0;
   const attempt = () => {
     const controller = existingChatController(agentId);

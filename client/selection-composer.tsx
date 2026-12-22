@@ -74,6 +74,8 @@ export interface SelectionDraft {
   pendingKey?: string;
   /** Whether the passage is struck out; closing the box keeps it struck. */
   struck?: boolean;
+  /** Sending its text failed: the box stays through clicks elsewhere until Esc or a send. */
+  held?: boolean;
 }
 
 /** Where 임시 각주 of a view are kept: `file` names the document or agent, `scope` the message. */
@@ -189,7 +191,7 @@ export function useSelectionDraft(
   useEffect(
     () =>
       watchSelection(container.current, (selection) => {
-        if (focused.current) return;
+        if (focused.current || open.current?.held) return;
         if (!selection && !open.current) return;
         request(selection ? { id: ++count.current, ...selection } : null);
       }),
@@ -387,6 +389,7 @@ export function SelectionComposer({
     setSaving(true);
     try {
       if (await onComment(comment, { excluded, images: attachments.ids })) onClose(true);
+      else draft.held = true;
     } finally {
       setSaving(false);
     }

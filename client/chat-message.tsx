@@ -3,7 +3,7 @@ import { Markdown, useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { z } from "zod";
-import { chatMarks } from "../shared/chat";
+import { chatMarks, ownerAgentId } from "../shared/chat";
 import { keptLength } from "../shared/markdown";
 import { type MessageSelection, useChatController } from "./chat-controller";
 import { ChipPanel } from "./directive-attachment";
@@ -46,8 +46,9 @@ export function ChatMessage({
   const { body, marks } = useMemo(() => chatMarks(text, key, notes), [key, notes, text]);
   // File links point at the files they mean: as written from the agent's cwd, then under the
   // workspace root, then by file name. The link text stays the same, so the marks still line up.
-  const cwd = useAgent(agentId, (agent) => agent.cwd) ?? "";
-  const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
+  const owner = ownerAgentId(agentId);
+  const cwd = useAgent(owner, (agent) => agent.cwd) ?? "";
+  const workspaceId = useAgent(owner, (agent) => agent.workspaceId);
   const directory = useWorkspace(workspaceId ?? "", (workspace) => workspace?.directory ?? null);
   const root = directory || cwd;
   const linkedBody = useResolvedMarkdown(body, [cwd || root, root], root) ?? body;
@@ -72,7 +73,7 @@ export function ChatMessage({
   } | null>(null);
   const sessionInitial = useMemo(() => {
     if (!sessionDraft) return null;
-    const own = agentModelOf(agentId);
+    const own = agentModelOf(ownerAgentId(agentId));
     return own?.model ? { provider: own.provider, model: own.model, thinkingOptionId: own.thinking, modeId: own.mode } : null;
   }, [sessionDraft, agentId]);
 
@@ -246,9 +247,12 @@ export function ChatMessage({
             onStart={({ fresh, model, instructions }) => {
               const { selection, text } = sessionDraft;
               setSessionDraft(null);
-              void controller.addSession(selection, text, fresh, model, instructions).then(({ failure, reused }) => {
+              const { id: _, ...reopen } = sessionDraft.draft;
+              void controller.addSession(selection, text, fresh, model, instructions).then(({ started, failure, reused }) => {
                 if (failure) toast.error(failure);
-                else toast.show(reused ? "세션에 보냈습니다." : "새 세션을 시작했습니다.", { variant: "success" });
+                // Nothing was sent: the box comes back with the text, and stays.
+                if (!started) return open({ ...reopen, initial: text, held: true });
+                if (!failure) toast.show(reused ? "세션에 보냈습니다." : "새 세션을 시작했습니다.", { variant: "success" });
               });
             }}
           />

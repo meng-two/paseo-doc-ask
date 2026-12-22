@@ -8,6 +8,9 @@ import {
   answerAges,
   chatMarks,
   chatNotes,
+  chatNotesAgentId,
+  chatNotesFileName,
+  ownerAgentId,
   commentOnFootnote,
   directiveLabelsOf,
   directivesAttachment,
@@ -439,4 +442,15 @@ test("an instruction can start held back from the next message", () => {
   // Only the reader's own comments are held back; an AI answer never is.
   const answer = annotateChat("", text, "m1", { from: 0, to: 2 }, "설명", "ab", "답", { excluded: true });
   assert.equal(chatNotes(answer.comments)[0].meta.excluded, undefined);
+});
+
+test("서브에이전트 탭 ID: 부모 에이전트와 각주 파일 이름", () => {
+  const id = "provider:dd25adb5-8313:toolu_01Cg";
+  assert.equal(ownerAgentId(id), "dd25adb5-8313");
+  assert.equal(ownerAgentId("dd25adb5-8313"), "dd25adb5-8313");
+  assert.equal(chatNotesFileName(id), "provider~dd25adb5-8313~toolu_01Cg.comment.md");
+  assert.equal(chatNotesAgentId(chatNotesFileName(id)), id);
+  assert.equal(chatNotesAgentId("notes.txt"), null);
+  assert.throws(() => chatNotesFileName("../x"));
+  assert.throws(() => chatNotesFileName("provider:a/b:c"));
 });

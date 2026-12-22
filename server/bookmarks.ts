@@ -2,6 +2,7 @@ import type { RpcInput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { notesDirectory } from "./chat-notes";
+import { chatNotesAgentId, ownerAgentId } from "../shared/chat";
 import type { bookmarksRpc } from "../shared/explain";
 import { listBookmarks } from "../shared/markdown";
 
@@ -50,7 +51,7 @@ export async function listWorkspaceBookmarks(
   let agentFiles: string[] = [];
   try {
     agentFiles = (await readdir(notesDirectory(), { withFileTypes: true }))
-      .filter((entry) => entry.isFile() && /^[\w-]+\.comment\.md$/.test(entry.name))
+      .filter((entry) => entry.isFile() && chatNotesAgentId(entry.name) !== null)
       .map((entry) => entry.name);
   } catch {
     // No agent notes yet.
@@ -65,8 +66,8 @@ export async function listWorkspaceBookmarks(
     }
     const bookmarks = listBookmarks(text);
     if (bookmarks.length === 0) continue;
-    const agentId = name.replace(/\.comment\.md$/, "");
-    const agent = paseo.agents.ref(agentId);
+    const agentId = chatNotesAgentId(name)!;
+    const agent = paseo.agents.ref(ownerAgentId(agentId));
     try {
       await agent.refresh();
     } catch {

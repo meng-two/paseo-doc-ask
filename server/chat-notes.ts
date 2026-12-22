@@ -2,7 +2,7 @@ import type { RpcInput } from "@getpaseo/plugin";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { chatNotesReadRpc, chatNotesWriteRpc } from "../shared/chat";
+import { chatNotesFileName, type chatNotesReadRpc, type chatNotesWriteRpc } from "../shared/chat";
 
 /**
  * Agent footnotes live in a plugin-owned directory under the daemon home, never in Paseo's or
@@ -14,8 +14,7 @@ export function notesDirectory(): string {
 }
 
 export function notesPath(agentId: string): string {
-  if (!/^[\w-]+$/.test(agentId)) throw new Error(`올바르지 않은 에이전트 ID입니다: ${agentId}`);
-  return join(notesDirectory(), `${agentId}.comment.md`);
+  return join(notesDirectory(), chatNotesFileName(agentId));
 }
 
 async function readOrEmpty(path: string): Promise<string> {

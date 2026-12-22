@@ -575,3 +575,25 @@ export const chatSettings = defineSettings({
     includeComments: z.boolean().default(true),
   }),
 });
+
+/**
+ * The Paseo agent behind a conversation id. A provider subagent's tab is named
+ * `provider:<parent agent id>:<subagent id>` and Paseo knows only the parent as an agent, so its
+ * workspace, folder, title and model are the parent's. Its footnotes stay under its own id.
+ */
+export function ownerAgentId(agentId: string): string {
+  const parent = /^provider:([^:]+):[^:]+$/.exec(agentId)?.[1];
+  return parent ? decodeURIComponent(parent) : agentId;
+}
+
+/** The footnote file name of a conversation; Windows forbids the `:` of a subagent's id. */
+export function chatNotesFileName(agentId: string): string {
+  if (!/^(?:[\w-]+|provider:[\w%.-]+:[\w%.-]+)$/.test(agentId)) throw new Error(`올바르지 않은 에이전트 ID입니다: ${agentId}`);
+  return `${agentId.replaceAll(":", "~")}.comment.md`;
+}
+
+/** The conversation id a footnote file name stands for; null for other files. */
+export function chatNotesAgentId(fileName: string): string | null {
+  const name = /^([\w-]+|provider~[\w%.-]+~[\w%.-]+)\.comment\.md$/.exec(fileName)?.[1];
+  return name ? name.replaceAll("~", ":") : null;
+}

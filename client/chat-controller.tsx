@@ -14,6 +14,7 @@ import {
   sentDirectives,
   unsentComments,
   unsentDirectives,
+  ownerAgentId,
 } from "../shared/chat";
 import { type AskMode, explainRpc, explainToEnd, explainWaitRpc, type SessionModelConfig } from "../shared/explain";
 import {
@@ -410,7 +411,7 @@ class ChatController {
         await sendToSession(workspaceId, current, prompt);
         agentId = current;
       } else {
-        const model = picked ? pickedModel(picked) : agentModelOf(this.agentId);
+        const model = picked ? pickedModel(picked) : agentModelOf(ownerAgentId(this.agentId));
         if (!model) return fail("이 에이전트의 모델 설정을 읽지 못했습니다.");
         agentId = await startSession(workspaceId, model, prompt);
       }
@@ -735,7 +736,7 @@ export function useChatController(agentId: string): { controller: ChatController
     [startExplain, waitExplain],
   );
   const toast = useToast();
-  const agent = useAgent(agentId, (snapshot) => ({ workspaceId: snapshot.workspaceId, title: snapshot.title }));
+  const agent = useAgent(ownerAgentId(agentId), (snapshot) => ({ workspaceId: snapshot.workspaceId, title: snapshot.title }));
   useEffect(() => {
     controller.bind({ read, write, explain, toast, workspaceId: agent?.workspaceId ?? null, title: agent?.title ?? null });
   }, [agent?.title, agent?.workspaceId, controller, explain, read, toast, write]);

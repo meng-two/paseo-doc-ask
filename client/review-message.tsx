@@ -3,6 +3,7 @@ import { Markdown } from "@getpaseo/plugin/client/ui";
 import { useMemo, useRef } from "react";
 import { View } from "react-native";
 import { z } from "zod";
+import { ownerAgentId } from "../shared/chat";
 import { useResolvedMarkdown, useSystemLinkClicks } from "./links";
 import { useReviewButtons } from "./review";
 
@@ -15,8 +16,9 @@ export const reviewMessageSchema = z.object({ text: z.string() });
 
 export function ReviewMessage({ agentId, item, theme }: PluginTimelineItemProps<z.output<typeof reviewMessageSchema>>) {
   const { text } = item.data;
-  const cwd = useAgent(agentId, (agent) => agent.cwd) ?? "";
-  const workspaceId = useAgent(agentId, (agent) => agent.workspaceId);
+  const owner = ownerAgentId(agentId);
+  const cwd = useAgent(owner, (agent) => agent.cwd) ?? "";
+  const workspaceId = useAgent(owner, (agent) => agent.workspaceId);
   const directory = useWorkspace(workspaceId ?? "", (workspace) => workspace?.directory ?? null);
   const root = directory || cwd;
   const bases = useMemo(() => [cwd || root, root], [cwd, root]);
