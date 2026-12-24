@@ -5,7 +5,7 @@ import { extractLinkTokens } from "./links";
 /**
  * Developer review launcher links. An agent writes a plain Markdown link to a review list,
  * `[점검: 제목](verify_runs/<폴더>/review.json)`; the answer shows it as a button that opens the
- * project's review app (tool/review/app, Electron) on that list. Without this plugin the link
+ * review app (server/review.ts, Electron) on that list. Without this plugin the link
  * stays an ordinary file link.
  */
 export interface ReviewLink {
