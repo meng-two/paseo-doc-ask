@@ -498,7 +498,14 @@ ${notes?.message?.note ?? ""}`);
           />
         ) : null}
         {instruction ? null : counts(note)}
-        {note.meta.bookmark ? <Icon name="Star" size={13} color={theme.colors.statusWarning} /> : null}
+        <IconButton
+          icon="Star"
+          label={note.meta.bookmark ? "북마크 해제" : "북마크"}
+          theme={theme}
+          align="right"
+          color={note.meta.bookmark ? theme.colors.statusWarning : undefined}
+          onPress={() => actions.toggleBookmark(note.label)}
+        />
         {followUpPending.has(note.label) ? (
           <ActivityIndicator accessibilityLabel="후속 질문 답변 중" size={12} color={theme.colors.foregroundMuted} />
         ) : unread.has(note.label) ? (
