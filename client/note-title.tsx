@@ -6,7 +6,7 @@ import { Tooltip } from "./controls";
 import type { Theme } from "./doc-ask-panel";
 
 /** The icon standing for each kind of footnote unit in place of its word. */
-const KIND_ICON: Record<NoteKind, string> = {
+export const KIND_ICON: Record<NoteKind, string> = {
   설명: "Lightbulb",
   질문: "CircleHelp",
   시각화: "Shapes",
@@ -16,7 +16,7 @@ const KIND_ICON: Record<NoteKind, string> = {
 };
 
 /** What each kind's icon means, shown on hover. */
-const KIND_LABEL: Record<NoteKind, string> = {
+export const KIND_LABEL: Record<NoteKind, string> = {
   설명: "설명: AI가 선택한 구절을 설명한 답",
   질문: "질문: AI가 질문에 답한 내용",
   시각화: "시각화: AI가 시각 자료로 설명한 답",

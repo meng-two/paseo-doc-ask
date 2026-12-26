@@ -3,13 +3,13 @@ import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
-import { IconButton, type PressState } from "./controls";
+import { IconButton, type PressState, Tooltip } from "./controls";
 import { bookmarkOnly, onBookmarkOnlyChange, setBookmarkOnly } from "./bookmark-mode";
 import { copyElementId, type FootnoteInstructions, hasAnswer, NoteDetail, PromptModal } from "./doc-ask-panel";
 import { openBookmarksPanel } from "./host";
 import { ModelPopover } from "./model-popover";
 import { showAgentTab } from "./session";
-import { NoteTitle } from "./note-title";
+import { KIND_ICON, KIND_LABEL } from "./note-title";
 import { type NotesSnapshot, useFollowUpFocus, useNotes } from "./notes-store";
 import { markRead, pendingRow, UNREAD_COLOR, usePendingRequests, useRevealTarget, useUnread } from "./request-status";
 import { SessionsPopover, useWorkspaceSessions } from "./sessions-popover";
@@ -23,7 +23,7 @@ import {
 } from "../shared/explain";
 import { directoryOf } from "../shared/links";
 import { mixNotes, notesListSettings, separateNotes } from "../shared/notes-list";
-import { directiveNumbers, type Footnote, plainLine, splitFollowUps, splitTitle } from "../shared/markdown";
+import { directiveNumbers, type Footnote, type NoteKind, plainLine, splitFollowUps, splitTitle } from "../shared/markdown";
 
 /** Height of the footnote list: about eight one-line rows. */
 const LIST_HEIGHT = 240;
@@ -266,15 +266,6 @@ ${notes?.message?.note ?? ""}`);
         paddingHorizontal: pad,
         paddingVertical: 5,
       },
-      number: {
-        color: theme.colors.foregroundMuted,
-        fontSize: 12,
-        minWidth: 18,
-        textAlign: "right" as const,
-        paddingTop: 2,
-      },
-      // The number column's text, centred in the sent toggle instead.
-      mark: { minWidth: 0, paddingTop: 0, textAlign: "center" as const, lineHeight: 18 },
       body: { flex: 1, minWidth: 0, gap: 2 },
       memo: { color: theme.colors.foregroundMuted, fontSize: 12 },
       unread: { width: 8, height: 8, borderRadius: 4, backgroundColor: UNREAD_COLOR, marginTop: 6 },
@@ -404,51 +395,26 @@ ${notes?.message?.note ?? ""}`);
           actions.openNote(note.label);
         }}
       >
-        {instruction && actions.toggleSent ? (
-          // The mark switches whether the instruction counts as sent.
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={sent ? "보내지 않은 것으로 표시" : "보낸 것으로 표시"}
-            onPress={() => actions.toggleSent?.(note.label)}
-            // A square as wide as the number column, centred on the first line of text.
-            style={({ hovered }: PressState) => ({
-              width: 18,
-              height: 18,
-              borderRadius: 4,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: hovered ? theme.colors.surface2 : "transparent",
-            })}
-          >
-            <Text style={[styles.number, styles.mark, sent && { color: theme.colors.accent }]}>
-              {numbers.get(note.label) ?? "•"}
-            </Text>
-          </Pressable>
-        ) : (
-          <Text style={[styles.number, sent && { color: theme.colors.accent }]}>
-            {instruction ? (numbers.get(note.label) ?? "•") : note.number}
-          </Text>
-        )}
+        <NumberPill
+          kind={instruction ? "지시" : (splitTitle(title)?.kind ?? null)}
+          number={instruction ? numbers.get(note.label) : note.number}
+          instruction={instruction}
+          sent={sent}
+          theme={theme}
+          onPress={instruction && actions.toggleSent ? () => actions.toggleSent?.(note.label) : undefined}
+        />
         <View style={styles.body}>
           {instruction ? (
             <>
-              <View style={{ flexDirection: "row", gap: 6 }}>
-                {mixed ? (
-                  // Among footnotes, the kind icon they have tells an instruction apart.
-                  <View accessibilityLabel="지시" style={{ paddingTop: 2 }}>
-                    <Icon name="PenLine" size={14} color={theme.colors.foregroundMuted} />
-                  </View>
-                ) : null}
-                <Text style={[styles.text, { flex: 1, minWidth: 0 }, sent && struck]} numberOfLines={2}>
-                  {rest.join(" ").trim()}
-                </Text>
-              </View>
-              <Text style={[styles.memo, mixed && { marginLeft: 20 }, sent && struck]} numberOfLines={1}>
+              <Text style={[styles.text, sent && struck]} numberOfLines={2}>
+                {rest.join(" ").trim()}
+              </Text>
+              <Text style={[styles.memo, sent && struck]} numberOfLines={1}>
                 {note.meta.footnote ? `각주(${note.meta.footnote.title}) 중 ` : ""}“
                 {note.meta.footnote?.quote ?? note.meta.anchor?.quote ?? note.passage ?? title.replace(/\*\*/g, "")}”
               </Text>
               {note.meta.answers?.length ? (
-                <Text style={[styles.memo, mixed && { marginLeft: 20 }]} numberOfLines={1}>
+                <Text style={styles.memo} numberOfLines={1}>
                   ↳ 답변 {note.meta.answers.length}개 연결됨
                 </Text>
               ) : null}
@@ -457,8 +423,8 @@ ${notes?.message?.note ?? ""}`);
             <>
               <ListTitle title={title} theme={theme} />
               {shownPassage(note, title) ? (
-                // The dragged passage, lined up with the title text after its kind icon.
-                <Text style={[styles.memo, { marginLeft: 20 }]} numberOfLines={1} ellipsizeMode="tail">
+                // The dragged passage.
+                <Text style={styles.memo} numberOfLines={1} ellipsizeMode="tail">
                   {shownPassage(note, title)}
                 </Text>
               ) : null}
@@ -548,9 +514,7 @@ ${notes?.message?.note ?? ""}`);
         ]}
         onPress={() => request.open?.()}
       >
-        <View style={{ minWidth: 18, alignItems: "flex-end", paddingTop: 2 }}>
-          <ActivityIndicator size={12} color={theme.colors.foregroundMuted} />
-        </View>
+        <NumberPill kind={splitTitle(`**${request.title}**`)?.kind ?? null} pending theme={theme} />
         <View style={styles.body}>
           <ListTitle title={`**${request.title}**`} theme={theme} />
         </View>
@@ -773,17 +737,94 @@ function useRememberedScroll(key: string | null) {
   };
 }
 
-/** A list row's title: the kind's icon and the subject, or the line as written. */
+/** An instruction's number is pink, as its passage is painted; a footnote's is yellow. */
+const INSTRUCTION_COLOR = "rgb(232, 72, 150)";
+
+/**
+ * A list row's number with its kind's icon, in a pill of one shape and background for all rows;
+ * the color tells footnotes and instructions apart. A sent instruction's is faint. With `onPress`
+ * (an instruction's), pressing it switches whether the instruction counts as sent.
+ */
+function NumberPill({
+  kind,
+  number,
+  instruction = false,
+  sent = false,
+  pending = false,
+  theme,
+  onPress,
+}: {
+  kind: NoteKind | null;
+  number?: number;
+  instruction?: boolean;
+  sent?: boolean;
+  /** A question still being answered: a spinner in place of the number. */
+  pending?: boolean;
+  theme: PluginWorkspacePanelProps["theme"];
+  onPress?: () => void;
+}) {
+  const color = instruction ? INSTRUCTION_COLOR : theme.colors.statusWarning;
+  const action = sent ? "보냄. 누르면 보내지 않은 것으로 표시" : "누르면 보낸 것으로 표시";
+  const label = [kind ? KIND_LABEL[kind] : "각주", ...(onPress ? [action] : [])].join(" · ");
+  const pill = (hovered: boolean) => ({
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 3,
+    // Wide enough for two digits, so the titles line up.
+    minWidth: 42,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: hovered ? color : theme.colors.border,
+    backgroundColor: theme.colors.surface2,
+  });
+  const inside = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 3, opacity: sent ? 0.55 : 1 }}>
+      <Icon name={kind ? KIND_ICON[kind] : "StickyNote"} size={12} color={color} />
+      {pending ? (
+        <ActivityIndicator size={10} color={color} />
+      ) : (
+        <Text style={{ color, fontSize: 12, lineHeight: 16, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{number ?? "•"}</Text>
+      )}
+    </View>
+  );
+  return (
+    <Tooltip label={label} theme={theme} align="left">
+      {(hover) =>
+        onPress ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={sent ? "보내지 않은 것으로 표시" : "보낸 것으로 표시"}
+            onPress={() => {
+              hover.onHoverOut();
+              onPress();
+            }}
+            onHoverIn={hover.onHoverIn}
+            onHoverOut={hover.onHoverOut}
+            style={({ hovered }: PressState) => pill(hovered === true)}
+          >
+            {inside}
+          </Pressable>
+        ) : (
+          // A plain view, not a pressable, so a click still reaches the row around it.
+          <View {...({ onPointerEnter: hover.onHoverIn, onPointerLeave: hover.onHoverOut } as object)} style={pill(false)}>
+            {inside}
+          </View>
+        )
+      }
+    </Tooltip>
+  );
+}
+
+/** A list row's title: the subject, or the line as written. Its kind is told by the row's pill. */
 function ListTitle({ title, theme }: { title: string; theme: PluginWorkspacePanelProps["theme"] }) {
-  const titled = splitTitle(title);
-  if (!titled) {
-    return (
-      <Text style={{ color: theme.colors.foreground, fontSize: 13 }} numberOfLines={2}>
-        {title.replace(/\*\*/g, "")}
-      </Text>
-    );
-  }
-  return <NoteTitle kind={titled.kind} subject={titled.subject} theme={theme} bold={false} lines={2} />;
+  return (
+    <Text style={{ color: theme.colors.foreground, fontSize: 13, lineHeight: 19 }} numberOfLines={2}>
+      {splitTitle(title)?.subject ?? title.replace(/\*\*/g, "")}
+    </Text>
+  );
 }
 
 /**
