@@ -1,6 +1,6 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { directiveNumbers, type Footnote } from "./markdown";
+import { directiveNumbers, type Footnote, isWaiting } from "./markdown";
 
 /** How the 주석 panel lists footnotes and instructions: one choice for the whole host. */
 export const notesListSettings = defineSettings({
@@ -21,7 +21,7 @@ export const notesListSettings = defineSettings({
  */
 export function separateNotes(notes: readonly Footnote[], descending: boolean): { footnotes: Footnote[]; own: Footnote[] } {
   const numbers = directiveNumbers(notes);
-  const group = (note: Footnote) => (numbers.has(note.label) ? 0 : note.meta.sent ? 2 : 1);
+  const group = (note: Footnote) => (isWaiting(note.meta) ? 0 : note.meta.sent ? 2 : 1);
   const number = (note: Footnote) => numbers.get(note.label) ?? 0;
   const directed = (list: Footnote[]) => (descending ? list.reverse() : list);
   const footnotes = directed(notes.filter((note) => !note.meta.comment));

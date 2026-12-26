@@ -415,7 +415,7 @@ export function buildPrompt(
   if (input.readerNotes?.length) {
     parts.push(
       "",
-      "사용자가 이 문서에 남긴 지시다. 사용자의 생각이나 요청이므로 답할 때 따르거나 참고한다. 각 소제목은 지시 번호(사용자가 지시를 단 순서)이고, 사용자가 \"N번 지시\"라고 하면 이 번호다.",
+      "사용자가 이 문서에 남긴 지시다. 사용자의 생각이나 요청이므로 답할 때 따르거나 참고한다. 각 소제목은 지시 번호(사용자가 지시를 단 순서. 일부만 실리면 1부터 시작하지 않을 수 있다)이고, 사용자가 \"N번 지시\"라고 하면 이 번호다.",
       "<reader_notes>",
       ...input.readerNotes.map(({ number, quote, comment, images }) => {
         const quoted = quote

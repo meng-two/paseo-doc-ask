@@ -35,6 +35,7 @@ import {
   commentPathOf,
   definesFootnote,
   directiveNumbers,
+  isWaiting,
   type Footnote,
   keptLength,
   locateRendered,
@@ -342,7 +343,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
       const numbers = directiveNumbers(notesRef.current);
       const carries = anchor.view === "note" && followUpDirectivesEnabled();
       const outgoing = notesRef.current
-        .filter((n) => carries && numbers.has(n.label) && n.meta.footnote?.label === note)
+        .filter((n) => carries && isWaiting(n.meta) && n.meta.footnote?.label === note)
         .sort((a, b) => (numbers.get(a.label) ?? 0) - (numbers.get(b.label) ?? 0));
       const readerNotes = outgoing.map((n) => ({
         number: numbers.get(n.label) ?? 0,
@@ -602,16 +603,17 @@ function DocAskViewer(props: PluginFilePanelProps) {
         const title = (parent.content.split("\n")[0] ?? "").replace(/\*\*/g, "").trim() || `각주 ${parent.number}`;
         const id = nextFootnoteLabel(`${latest}\n${latestComments}`);
         const plain = buildFootnote(id, "지시", selection.text, comment);
-        const definition =
-          setNoteMeta(plain, id, {
+        const base = hasCommentFile ? latestComments.replace(/\s+$/, "") : "";
+        const appended = base === "" ? `${plain}\n` : `${base}\n\n${plain}\n`;
+        // Set among the others, so the instruction is numbered after them.
+        const comments =
+          setNoteMeta(appended, id, {
             comment: true,
             footnote: { label: selection.label, title, quote: selection.text },
             ...startBookmark(file.path),
             ...(excluded ? { excluded: true } : {}),
             ...(images.length ? { images } : {}),
-          }) ?? plain;
-        const base = hasCommentFile ? latestComments.replace(/\s+$/, "") : "";
-        const comments = base === "" ? `${definition}\n` : `${base}\n\n${definition}\n`;
+          }) ?? appended;
         return await saveAnnotated(latest, latestComments, { doc: latest, comments });
       } catch (cause) {
         return `저장 실패: ${messageOf(cause)}`;

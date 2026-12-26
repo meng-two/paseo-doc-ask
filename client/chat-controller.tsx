@@ -21,6 +21,7 @@ import { type AskMode, explainRpc, explainToEnd, explainWaitRpc, type SessionMod
 import {
   appendToFootnote,
   directiveNumbers,
+  isWaiting,
   type Footnote,
   locateRendered,
   type NoteMeta,
@@ -531,7 +532,7 @@ class ChatController {
     const notes = this.notes();
     const numbers = directiveNumbers(notes);
     return notes
-      .filter((n) => n.meta.footnote?.label === label && numbers.has(n.label))
+      .filter((n) => n.meta.footnote?.label === label && isWaiting(n.meta))
       .sort((a, b) => (numbers.get(a.label) ?? 0) - (numbers.get(b.label) ?? 0))
       .map((n) => ({
         label: n.label,

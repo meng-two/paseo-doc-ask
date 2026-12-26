@@ -8,6 +8,7 @@ import {
   appendToFootnote,
   commentPathOf,
   directiveNumbers,
+  isWaiting,
   type Footnote,
   type NoteMeta,
   plainLine,
@@ -153,7 +154,7 @@ const listTool = defineAgentTool({
   description:
     "List the reader's doc-ask footnotes (kinds: 설명, 질문, 시각화, 주석, 지시, 세션) on an agent conversation or a Markdown document. " +
     "Each item has id (the footnote label, which the reader copies by right-click), kind, subject, passage, and for 지시 its status " +
-    "(pending: goes with the next message; excluded: held back; used: already sent) and directiveNumber (the 'N번 지시' number, pending only).",
+    "(pending: goes with the next message; excluded: held back; used: already sent) and directiveNumber (the 'N번 지시' number, counted over the whole conversation or document and never changed).",
   input: z.object({
     target: targetSchema,
     kind: z.enum(["설명", "질문", "시각화", "주석", "지시", "세션"]).optional(),
@@ -209,7 +210,7 @@ const pendingTool = defineAgentTool({
       const loaded = await load(target, agent);
       const numbers = directiveNumbers(loaded.notes);
       const items = loaded.notes
-        .filter((n) => numbers.has(n.label))
+        .filter((n) => isWaiting(n.meta))
         .sort((a, b) => (numbers.get(a.label) ?? 0) - (numbers.get(b.label) ?? 0))
         .map((n) => ({
           number: numbers.get(n.label),

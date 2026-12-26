@@ -294,7 +294,9 @@ test("a reference overlapping a highlight is painted over its passage, with no n
 test("a document comment on free text is highlighted and marked as a comment", () => {
   const result = annotate("hello world\n", "", { from: 6, to: 11 }, "주석", "world", "좋다", { comment: true });
   assert.equal(result.doc, "hello ==world==[^1]\n");
-  assert.match(result.comments, /^\[\^1\]: \*\*주석: world\*\* <!-- doc-ask \{"comment":true,"queue":1\} -->/);
+  assert.match(result.comments, /^\[\^1\]: \*\*주석: world\*\* <!-- doc-ask \{"comment":true,"number":1\} -->/);
+  const second = annotate(result.doc, result.comments, { from: 0, to: 5 }, "지시", "hello", "b", { comment: true });
+  assert.match(second.comments, /\[\^2\]: .*"number":2\} -->/);
 });
 
 test("a document instruction keeps being held back, and once sent is painted as sent", () => {
@@ -302,7 +304,7 @@ test("a document instruction keeps being held back, and once sent is painted as 
     comment: true,
     excluded: true,
   });
-  assert.match(result.comments, /^\[\^1\]: \*\*지시: world\*\* <!-- doc-ask \{"comment":true,"excluded":true\} -->/);
+  assert.match(result.comments, /^\[\^1\]: \*\*지시: world\*\* <!-- doc-ask \{"comment":true,"excluded":true,"number":1\} -->/);
   const sent = setNoteMeta(result.comments, "1", { comment: true, sent: true });
   const { marks, notes } = prepareFootnotes(result.doc, sent);
   assert.deepEqual(marks, [{ text: "world", number: 1, comment: true, sent: true, open: 0, close: 0 }]);

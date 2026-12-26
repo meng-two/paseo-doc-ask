@@ -191,40 +191,42 @@ test("unsentComments quotes only the reader's comments not sent yet, and markSen
   assert.equal(unsentComments(chatNotes(sent), answers), null);
 });
 
-test("instructions are numbered in the order they joined; held back drops out, switched on again goes last", () => {
+test("instructions keep their number in the conversation through sending, holding back and deletion", () => {
   const text = "가 나 다 라";
+  const add = (c, from) =>
+    annotateChat(c, text, "m", { from, to: from + 1 }, "지시", text[from], "x", { comment: true }).comments;
   let comments = annotateChat("", text, "m", { from: 0, to: 1 }, "설명", "가", "AI 설명").comments;
-  for (const from of [6, 0, 4]) {
-    comments = annotateChat(comments, text, "m", { from, to: from + 1 }, "지시", text[from], "x", { comment: true }).comments;
-  }
+  for (const from of [6, 0, 4]) comments = add(comments, from);
   const numbers = (c) => [...directiveNumbers(chatNotes(c))];
   const change = (c, label, patch) =>
     setNoteMeta(c, label, { ...chatNotes(c).find((n) => n.label === label).meta, ...patch });
   // Added order, not passage order; the AI explanation gets none.
   assert.deepEqual(numbers(comments), [["2", 1], ["3", 2], ["4", 3]]);
 
-  comments = change(comments, "2", { excluded: true });
-  assert.deepEqual(numbers(comments), [["3", 1], ["4", 2]]);
-  // An instruction added after it was held back still comes before it once it is switched on.
-  comments = annotateChat(comments, text, "m", { from: 2, to: 3 }, "지시", "나", "y", { comment: true }).comments;
-  comments = change(comments, "2", { excluded: false });
-  assert.deepEqual(numbers(comments), [["3", 1], ["4", 2], ["5", 3], ["2", 4]]);
-  // Other changes keep the place; marking it unsent again puts it last.
-  comments = change(comments, "3", { bookmark: true });
-  assert.deepEqual(numbers(comments)[0], ["3", 1]);
-  comments = markSent(comments, ["3"]);
-  assert.deepEqual(numbers(comments), [["4", 1], ["5", 2], ["2", 3]]);
-  comments = change(comments, "3", { sent: false });
-  assert.deepEqual(numbers(comments), [["4", 1], ["5", 2], ["2", 3], ["3", 4]]);
+  comments = markSent(comments, ["2", "3"]);
+  comments = change(comments, "4", { excluded: true });
+  comments = add(comments, 2);
+  assert.deepEqual(numbers(comments), [["2", 1], ["3", 2], ["4", 3], ["5", 4]]);
+  // What goes out next is headed by those numbers, not counted from 1.
+  const pending = unsentComments(chatNotes(comments), new Map([["m", { text, turnsAgo: 1 }]]));
+  assert.match(pending.block, /^### 지시 4 \(직전 답변\)/);
+  assert.equal(sentDirectives(chatNotes(comments), pending.block, pending.labels)[0].number, 4);
+
+  comments = change(change(comments, "4", { excluded: false }), "3", { sent: false });
+  assert.deepEqual(numbers(comments), [["2", 1], ["3", 2], ["4", 3], ["5", 4]]);
+  comments = comments.slice(0, comments.indexOf("[^2]:")) + comments.slice(comments.indexOf("[^3]:"));
+  assert.deepEqual(numbers(comments), [["3", 2], ["4", 3], ["5", 4]]);
 });
 
-test("instructions saved before numbering go by their label, ahead of later ones", () => {
-  const legacy =
-    '[^1]: **지시: a** <!-- doc-ask {"comment":true} -->\n\n    x\n\n' +
-    '[^2]: **지시: b** <!-- doc-ask {"comment":true,"excluded":true} -->\n\n    y\n';
-  const on = setNoteMeta(legacy, "2", { comment: true });
-  assert.deepEqual([...directiveNumbers(chatNotes(on))], [["1", 1], ["2", 2]]);
-  assert.equal(chatNotes(on).find((n) => n.label === "2").meta.queue, 2);
+test("instructions saved before numbers were stored are numbered by their label, sent ones included", () => {
+  const def = (label, meta) => `[^${label}]: **지시: a** <!-- doc-ask ${JSON.stringify({ comment: true, ...meta })} -->\n\n    x\n`;
+  const legacy = [def(1, { sent: true }), def(2, { queue: 7 }), def(4, { queue: 3 })].join("\n");
+  const numbers = (c) => [...directiveNumbers(chatNotes(c))];
+  assert.deepEqual(numbers(legacy), [["1", 1], ["2", 2], ["4", 3]]);
+  // Changing one stores its number without disturbing the others.
+  assert.deepEqual(numbers(setNoteMeta(legacy, "2", { comment: true, sent: true })), [["1", 1], ["2", 2], ["4", 3]]);
+  const added = annotateChat(legacy, "가", "m", { from: 0, to: 1 }, "지시", "가", "x", { comment: true }).comments;
+  assert.equal(directiveNumbers(chatNotes(added)).get("5"), 4);
 });
 
 test("directivesAttachment carries the header and the block, with an id that follows the text", () => {
