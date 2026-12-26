@@ -41,6 +41,7 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
 - Agent tools: `comments_list`, `comments_get`, `comments_pending`, `comments_mark_used`, `comments_set_excluded`, `comments_reply`, `comments_add` let agents read and answer footnotes.
 - With [paseo-textarea](https://github.com/meng-two/paseo-textarea) installed, its editing keys (Shift+Enter list continuation, Tab indent, Ctrl+D, Alt+Up/Down, bracket wrapping, `->` arrows, …) also work in the input box, follow-up, memo, and prompt fields.
 - Agent replies: turn on **대화 주석 켜기** in the Command Center (Ctrl/⌘K). Notes on replies can be attached to your next message automatically.
+  - Instructions link to their answers through the `[지시 N]` markers the agent writes: hover either side to see the other, and jump between them.
 
 ## Chrome extension
 
