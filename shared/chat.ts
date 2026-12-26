@@ -68,7 +68,7 @@ export const directivesSource = defineAttachmentSource({
 });
 
 const DIRECTIVES_HEADER =
-  "[이전 답변에 대한 사용자 지시] 각 소제목은 지시 번호(사용자가 이 대화에서 지시를 단 순서. 이전 메시지에 실린 지시부터 이어 세므로 1부터 시작하지 않을 수 있다)와, 그 지시가 달린 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 인용만 있고 그 아래에 지시 내용이 없으면, 인용한 구절(\"그 중:\"이 있으면 안쪽 구절)의 내용을 구현하라는 지시로 간주한다. 사용자가 이 메시지에서 \"N번 지시\"라고 하면 이 번호다. 인용 안에 \"그 중:\"과 한 단계 더 깊은 인용이 있으면, 바깥 인용은 구절이 든 단락(길면 앞뒤를 …로 자름)이고 지시는 안쪽 인용의 구절에 대한 것이다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다.";
+  "[이전 답변에 대한 사용자 지시] 각 소제목은 지시 번호(사용자가 이 대화에서 지시를 단 순서. 이전 메시지에 실린 지시부터 이어 세므로 1부터 시작하지 않을 수 있다)와, 그 지시가 달린 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 사용자가 이 메시지에서 \"N번 지시\"라고 하면 이 번호다. 인용 안에 \"그 중:\"과 한 단계 더 깊은 인용이 있으면, 바깥 인용은 구절이 든 단락(길면 앞뒤를 …로 자름)이고 지시는 안쪽 인용의 구절에 대한 것이다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다.";
 
 /**
  * The attachment carrying `pending` instructions; its id changes whenever what goes out does.
@@ -334,7 +334,7 @@ function quoteComments(entries: QuotedComment[]): string {
       const quoted = footnote
         ? `${quoteLines(quote, "> ")}\n>\n> 각주(${footnote.title}) 중:\n${quoteInContext(footnote.quote, context, "> > ")}`
         : quoteInContext(quote, context, "> ");
-      // An empty comment asks to implement the passage, as `DIRECTIVES_HEADER` tells the agent.
+      // An empty comment only points at the passage.
       return comment ? `${quoted}\n\n${comment}` : quoted;
     })
     .join("\n\n");
