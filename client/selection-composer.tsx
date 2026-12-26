@@ -13,8 +13,9 @@ import { caretToEnd, holdHighlight, keepSelectionOnPress, type PendingPainter, p
 
 /**
  * The box that opens where a selection ends, shared by documents and agent answers: a focused
- * text field (Enter asks the typed text as a question or, when empty, asks for 설명; Ctrl+Enter
- * saves it as the reader's comment, even empty; Ctrl+C when empty copies the selection;
+ * text field (Enter saves the typed text as the reader's comment, even empty; Ctrl+Enter asks it
+ * as a question or, when empty, asks for 설명, as Enter also does where no comment can be saved;
+ * Ctrl+C when empty copies the selection;
  * Ctrl+Shift+S when empty strikes the passage out, kept like a 임시 각주 until released;
  * Shift+Enter breaks the line; Esc cancels) and icon buttons: 설명/질문 (routed by whether text is
  * typed), 시각화 and 절대경로, which use the typed text as the request, and saving it as a comment.
@@ -34,7 +35,7 @@ const INPUT_PADDING = 6;
 /** Tooltips of the box's buttons, with what the typed text does and the matching key. */
 /** The box's ask buttons; "auto" asks a question when text is typed, else for 설명. */
 const COMPOSER_ACTIONS: readonly { mode: AskMode | "auto"; icon: string; tip: string }[] = [
-  { mode: "auto", icon: "Lightbulb", tip: "설명/질문: 입력이 있으면 질문으로, 비었으면 쉽게 설명 (Enter)" },
+  { mode: "auto", icon: "Lightbulb", tip: "설명/질문: 입력이 있으면 질문으로, 비었으면 쉽게 설명" },
   { mode: "visual", icon: "Shapes", tip: "시각화: 표, 다이어그램, 그림으로 설명. 입력한 내용은 요청사항으로 쓴다" },
   { mode: "path", icon: "FolderSearch", tip: "절대경로: 선택한 부분이 가리키는 파일·폴더의 절대 경로를 출력. 입력한 내용은 요청사항으로 쓴다" },
 ];
@@ -439,7 +440,7 @@ export function SelectionComposer({
     // Enter while an IME is composing (Korean, Japanese, …) only finishes the character.
     if (key === "Enter" && !shiftKey && !isComposing && keyCode !== 229) {
       event.preventDefault();
-      if (mod && onComment) void save();
+      if (!mod && onComment) void save();
       else if (text.trim()) ask("question");
       else ask("term");
     } else if (mod && shiftKey && key.toLowerCase() === "s" && !text && attachments.ids.length === 0 && onStrike && !draft.editLabel) {
@@ -579,7 +580,7 @@ export function SelectionComposer({
           <IconButton
             key={action.mode}
             icon={action.icon}
-            label={action.tip}
+            label={action.mode === "auto" ? `${action.tip} (${onComment ? "Ctrl+Enter" : "Enter"})` : action.tip}
             theme={theme}
             align="left"
             filled
@@ -607,7 +608,7 @@ export function SelectionComposer({
         {onComment ? (
           <IconButton
             icon="PenLine"
-            label={`${commentLabel}: 입력한 내용을 이 구절에 남긴다. 비어 있으면 구절만 남긴다. AI에게 묻지 않는다 (Ctrl+Enter)`}
+            label={`${commentLabel}: 입력한 내용을 이 구절에 남긴다. 비어 있으면 구절만 남긴다. AI에게 묻지 않는다 (Enter)`}
             theme={theme}
             align="left"
             filled

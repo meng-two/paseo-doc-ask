@@ -22,8 +22,8 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
 
 - Open a `.md` file and pick the **문서 질문** panel.
 - Select text in Preview. An input box opens.
-  - **Enter**: ask (empty input = explain)
-  - **Ctrl+Enter**: save an instruction (지시), no AI now. It goes with your next question on the document (toggle per instruction); click its pink passage to edit it.
+  - **Ctrl+Enter**: ask (empty input = explain)
+  - **Enter**: save an instruction (지시), no AI now. It goes with your next question on the document (toggle per instruction); click its pink passage to edit it.
   - Buttons: explain/ask (asks if there is input, explains if empty), visualize, absolute path, instruction, session
   - **Absolute path**: finds the absolute path of the file or folder the passage refers to.
   - **Session**: always opens a dialog for the model, the target (new session by default; **Shift+click** preselects the open one), and extra guidance, then sends the passage and your text to the chosen session agent (the open one is the agent last created on that document or conversation). A new agent on an agent reply copies that agent's model settings; on a document you pick the model and approval mode. The new tab opens at the right end of the workspace. The passage keeps a **세션** item; clicking the passage or the item in the 주석 panel opens that session.
