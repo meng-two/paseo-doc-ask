@@ -60,6 +60,8 @@ export interface NotesActions {
   deleteNote(label: string): void;
   /** Scrolls to the agent's answer about sent instruction `label`. Chat only. */
   openAnswer?(label: string): void;
+  /** The part of the agent's latest answer about instruction `label`; null when it cannot be read. Chat only. */
+  answerPreview?(label: string): Promise<string | null>;
   /** Shows the footnote in the document and in the panel. */
   openNote(label: string): void;
   closeMessage(): void;

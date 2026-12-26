@@ -1274,7 +1274,7 @@ export function hasAnswer(note: Footnote): boolean {
   return note.meta.comment === true && Boolean(note.meta.answers?.length || (note.meta.sent && note.meta.sentAfter));
 }
 
-/** In an instruction's tooltip: the agent's answer about it, with a button that goes there. */
+/** Under an instruction, in its tooltip or the side panel: the agent's answer about it, with a button that goes there. */
 function AnswerPreview({
   note,
   theme,
@@ -1286,7 +1286,7 @@ function AnswerPreview({
   theme: Theme;
   load: () => Promise<string | null>;
   onOpen: () => void;
-  onHoverChange: (over: boolean) => void;
+  onHoverChange?: (over: boolean) => void;
 }) {
   const latest = note.meta.answers?.at(-1);
   const [preview, setPreview] = useState<{ key: string; text: string | null } | null>(null);
@@ -1308,14 +1308,20 @@ function AnswerPreview({
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
   const shown = preview?.key === latest ? preview : null;
   return (
-    <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.border, marginTop: 4, paddingTop: 6, gap: 4 }}>
+    <View
+      style={[
+        { gap: 4 },
+        // Set off from the instruction above it in a tooltip; the side panel gives it a card.
+        onHoverChange && { borderTopWidth: 1, borderTopColor: theme.colors.border, marginTop: 4, paddingTop: 6 },
+      ]}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Text style={[muted, { flex: 1 }]}>{count > 1 ? `답변 (${count}개 중 최신)` : count === 1 ? "답변" : "답변 (정확한 위치 모름)"}</Text>
         <Pressable
           accessibilityRole="button"
           onPress={onOpen}
-          onHoverIn={() => onHoverChange(true)}
-          onHoverOut={() => onHoverChange(false)}
+          onHoverIn={() => onHoverChange?.(true)}
+          onHoverOut={() => onHoverChange?.(false)}
         >
           <Text style={{ color: theme.colors.accent, fontSize: 12 }}>답변으로 이동</Text>
         </Pressable>
@@ -1958,6 +1964,8 @@ export function NoteDetail({
   wrapBody,
   onPressHeader,
   onRemoveFollowUp,
+  answerPreview,
+  onOpenAnswer,
 }: {
   /**
    * Wraps the scrolling middle (memo, answer) so the status bar above and the follow-up field
@@ -1985,6 +1993,9 @@ export function NoteDetail({
   onDelete: (label: string) => void;
   /** Removes follow-up `index` (1 = first) of footnote `label`. */
   onRemoveFollowUp?: (label: string, index: number) => Promise<boolean>;
+  /** For an agent conversation: reads the answer about instruction `label`, and goes there. */
+  answerPreview?: (label: string) => Promise<string | null>;
+  onOpenAnswer?: (label: string) => void;
   /** Folders a relative image path in the footnote is tried against, in order. */
   imageBases: readonly string[];
   /** Changes whenever the follow-up field should take focus, such as on opening from the list. */
@@ -2414,6 +2425,18 @@ export function NoteDetail({
                 if (!over) onHover(null);
               }}
               onToggleExcluded={onToggleExcluded}
+              answer={
+                answerPreview && onOpenAnswer && hasAnswer(hoveredInstruction)
+                  ? {
+                      load: () => answerPreview(hoveredInstruction.label),
+                      open: () => {
+                        overTip.current = false;
+                        onHover(null);
+                        onOpenAnswer(hoveredInstruction.label);
+                      },
+                    }
+                  : undefined
+              }
               onDelete={(label) => {
                 overTip.current = false;
                 setHover(null);
@@ -2438,6 +2461,12 @@ export function NoteDetail({
           </>
         ) : null}
       </View>
+      {/* Outside `content`, so its text is not taken for the footnote's. */}
+      {showsNote && answerPreview && onOpenAnswer && hasAnswer(note) ? (
+        <View style={styles.unit}>
+          <AnswerPreview note={note} theme={theme} load={() => answerPreview(note.label)} onOpen={() => onOpenAnswer(note.label)} />
+        </View>
+      ) : null}
     </>
   );
   const footer = (

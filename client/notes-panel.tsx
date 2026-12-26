@@ -447,6 +447,11 @@ ${notes?.message?.note ?? ""}`);
                 {note.meta.footnote ? `각주(${note.meta.footnote.title}) 중 ` : ""}“
                 {note.meta.footnote?.quote ?? note.meta.anchor?.quote ?? note.passage ?? title.replace(/\*\*/g, "")}”
               </Text>
+              {note.meta.answers?.length ? (
+                <Text style={[styles.memo, mixed && { marginLeft: 20 }]} numberOfLines={1}>
+                  ↳ 답변 {note.meta.answers.length}개 연결됨
+                </Text>
+              ) : null}
             </>
           ) : (
             <>
@@ -481,6 +486,7 @@ ${notes?.message?.note ?? ""}`);
             label={note.meta.answers?.length ? "답변으로 이동" : "답변으로 이동 (정확한 위치 모름: 그 턴의 마지막 답변)"}
             theme={theme}
             align="right"
+            color={note.meta.answers?.length ? theme.colors.accent : undefined}
             onPress={() => actions.openAnswer?.(note.label)}
           />
         ) : null}
@@ -661,6 +667,8 @@ ${notes?.message?.note ?? ""}`);
             onEditMemo={actions.editMemo}
             onDelete={actions.deleteNote}
             onRemoveFollowUp={actions.removeFollowUp}
+            answerPreview={actions.answerPreview}
+            onOpenAnswer={actions.openAnswer}
             imageBases={imageBases}
             focusRequest={focusRequest}
             instructions={instructions}

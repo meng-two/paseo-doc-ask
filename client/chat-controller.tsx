@@ -137,6 +137,7 @@ class ChatController {
       deleteNote: (label) => this.set({ dialog: { kind: "delete", label } }),
       openNote: (label) => this.openNote(label),
       openAnswer: (label) => void this.openAnswer(label),
+      answerPreview: (label) => this.answerPreview(label),
       closeMessage: () => {
         // Closed by the reader: an answer arriving later does not reopen it.
         this.latestRequest++;
