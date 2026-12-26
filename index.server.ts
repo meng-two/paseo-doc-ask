@@ -48,6 +48,7 @@ import { findFoldersRpc, openInSystemRpc, openWithDefaultAppRpc, resolveLinksRpc
 import { chatNotesReadRpc, chatNotesWriteRpc, chatSettings, directivesSearchRpc } from "./shared/chat";
 import { permissionPromptsStream, permissionRespondRpc } from "./shared/permission";
 import { tempNotesChangedStream, tempNotesReadRpc, tempNotesWriteRpc } from "./shared/temp-notes";
+import { notesListSettings } from "./shared/notes-list";
 import { imageLoadRpc, imageSaveRpc } from "./shared/images";
 import { imageReadRpc } from "./shared/visuals";
 import { webNotesReadRpc, webNotesWriteRpc, webWorkspaceRpc } from "./shared/web";
@@ -57,6 +58,7 @@ const STREAM_INTERVAL_MS = 100;
 
 export default function contribute(server: PluginServerContext) {
   server.registerSettings(chatSettings);
+  server.registerSettings(notesListSettings);
   const settings = server.registerSettings(promptSettings);
   server.registerSettings(sessionModelSettings);
   const stopModelWatches = (["explain", "path"] as ExplainerRole[]).map((role) => {

@@ -32,6 +32,7 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
 - The side **주석** panel lists footnotes. You can ask follow-ups, bookmark, add memos, or delete.
   - Follow-ups can carry the footnote's unused instructions (separate switch). Add, edit, or delete instructions inside a footnote.
   - **북마크만** switch: show only bookmarked items. Drag the list/detail border to resize.
+  - Buttons above the list: show footnotes and instructions **separately or mixed**, in **ascending or descending** order. The choice applies to every document and conversation.
   - Opening a footnote focuses the follow-up box.
 - The **북마크** panel lists bookmarks from documents and agent conversations across the workspace's project (all its workspaces and worktrees).
 - **Right-click** a selection, inline code, or file link: a path menu (open, open beside, open with default app, copy path / relative path, AI path search).

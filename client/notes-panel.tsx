@@ -22,6 +22,7 @@ import {
   resetRpc,
 } from "../shared/explain";
 import { directoryOf } from "../shared/links";
+import { mixNotes, notesListSettings, separateNotes } from "../shared/notes-list";
 import { directiveNumbers, type Footnote, plainLine, splitFollowUps, splitTitle } from "../shared/markdown";
 
 /** Height of the footnote list: about eight one-line rows. */
@@ -119,6 +120,13 @@ ${notes?.message?.note ?? ""}`);
   const onlyBookmarks = useSyncExternalStore(onBookmarkOnlyChange, () =>
     notes ? bookmarkOnly(notes.path) : false,
   );
+  const listSettings = useSettings(notesListSettings);
+  const { mixed, descending } = listSettings.status === "ready" ? listSettings.values : { mixed: false, descending: false };
+  const saveList = async (patch: { mixed?: boolean; descending?: boolean }) => {
+    if (listSettings.status !== "ready" || listSettings.saving) return;
+    const saved = await listSettings.save({ mixed, descending, ...patch }, listSettings.revision);
+    if (!saved) toast.error("목록 표시 설정을 저장하지 못했습니다. 다시 시도해 주세요.");
+  };
   const cancel = useRpc(explainCancelRpc);
   const findSession = useRpc(explainSessionRpc);
   const pendingRequest = notes?.message?.kind === "pending" ? notes.message.requestId : undefined;
@@ -312,13 +320,8 @@ ${notes?.message?.note ?? ""}`);
   const next = chat ? "다음 메시지" : "다음 질문";
   // The star switch shows only bookmarked items of this document or conversation.
   const shown = onlyBookmarks ? notes.notes.filter((note) => note.meta.bookmark) : notes.notes;
-  const footnotes = shown.filter((note) => !note.meta.comment);
-  // Instructions going out come first, by number; held-back ones next; those already sent last, muted.
+  const { footnotes, own } = separateNotes(shown, descending);
   const numbers = directiveNumbers(notes.notes);
-  const place = (note: Footnote) => numbers.get(note.label) ?? (note.meta.sent ? Infinity : Number.MAX_SAFE_INTEGER);
-  const own = shown
-    .filter((note) => note.meta.comment)
-    .sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
 
   // A sent instruction is struck through instead of labelled.
   const struck = { color: theme.colors.foregroundMuted, textDecorationLine: "line-through" as const };
@@ -429,10 +432,18 @@ ${notes?.message?.note ?? ""}`);
         <View style={styles.body}>
           {instruction ? (
             <>
-              <Text style={[styles.text, sent && struck]} numberOfLines={2}>
-                {rest.join(" ").trim()}
-              </Text>
-              <Text style={[styles.memo, sent && struck]} numberOfLines={1}>
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                {mixed ? (
+                  // Among footnotes, the kind icon they have tells an instruction apart.
+                  <View accessibilityLabel="지시" style={{ paddingTop: 2 }}>
+                    <Icon name="PenLine" size={14} color={theme.colors.foregroundMuted} />
+                  </View>
+                ) : null}
+                <Text style={[styles.text, { flex: 1, minWidth: 0 }, sent && struck]} numberOfLines={2}>
+                  {rest.join(" ").trim()}
+                </Text>
+              </View>
+              <Text style={[styles.memo, mixed && { marginLeft: 20 }, sent && struck]} numberOfLines={1}>
                 {note.meta.footnote ? `각주(${note.meta.footnote.title}) 중 ` : ""}“
                 {note.meta.footnote?.quote ?? note.meta.anchor?.quote ?? note.passage ?? title.replace(/\*\*/g, "")}”
               </Text>
@@ -525,6 +536,10 @@ ${notes?.message?.note ?? ""}`);
     );
   };
 
+  // Questions being answered become the newest footnotes, so they stand at that end.
+  const pendingViews = newPending.map(pendingRowView);
+  const listed = mixed ? mixNotes(shown, chat, descending) : footnotes;
+
   // The header and the list stay put; only the open note below them scrolls.
   return (
     <View style={styles.screen}>
@@ -561,14 +576,36 @@ ${notes?.message?.note ?? ""}`);
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>각주</Text>
           <Text style={styles.sectionCount}>{footnotes.length}개</Text>
+          {mixed ? (
+            <>
+              <Text style={styles.sectionLabel}>{ownLabel}</Text>
+              <Text style={styles.sectionCount}>{own.length}개</Text>
+            </>
+          ) : null}
+          <View style={{ flex: 1 }} />
+          <IconButton
+            icon={mixed ? "Rows3" : "Rows2"}
+            label={mixed ? "각주와 지시를 섞어서 표시 중. 누르면 분리 (모든 목록에 적용)" : "각주와 지시를 분리해서 표시 중. 누르면 섞기 (모든 목록에 적용)"}
+            theme={theme}
+            color={mixed ? theme.colors.accent : undefined}
+            onPress={() => void saveList({ mixed: !mixed })}
+          />
+          <IconButton
+            icon={descending ? "ArrowDownWideNarrow" : "ArrowUpNarrowWide"}
+            label={descending ? "내림차순. 누르면 오름차순 (모든 목록에 적용)" : "오름차순. 누르면 내림차순 (모든 목록에 적용)"}
+            theme={theme}
+            color={descending ? theme.colors.accent : undefined}
+            onPress={() => void saveList({ descending: !descending })}
+          />
         </View>
-        {footnotes.length === 0 && newPending.length === 0 ? (
+        {descending ? pendingViews : null}
+        {listed.length === 0 && newPending.length === 0 ? (
           <Text style={styles.listEmpty}>아직 각주가 없습니다. 텍스트를 선택해 설명이나 질문을 요청하세요.</Text>
         ) : (
-          footnotes.map(row)
+          listed.map(row)
         )}
-        {newPending.map(pendingRowView)}
-        {own.length > 0 ? (
+        {descending ? null : pendingViews}
+        {!mixed && own.length > 0 ? (
           <>
             <View style={styles.section}>
               <Text style={styles.sectionLabel}>{ownLabel}</Text>
