@@ -421,12 +421,12 @@ ${notes?.message?.note ?? ""}`);
             })}
           >
             <Text style={[styles.number, styles.mark, sent && { color: theme.colors.accent }]}>
-              {sent ? "✓" : (numbers.get(note.label) ?? "•")}
+              {numbers.get(note.label) ?? "•"}
             </Text>
           </Pressable>
         ) : (
           <Text style={[styles.number, sent && { color: theme.colors.accent }]}>
-            {sent ? "✓" : instruction ? (numbers.get(note.label) ?? "•") : note.number}
+            {instruction ? (numbers.get(note.label) ?? "•") : note.number}
           </Text>
         )}
         <View style={styles.body}>
