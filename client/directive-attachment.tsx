@@ -104,6 +104,8 @@ export function installChipRemoval(): () => void {
 async function settle(agentId: string, left: Attached, promptBefore: string): Promise<void> {
   const state = stateOf(agentId);
   state.settling = true;
+  // Read before the new turn's answers come in.
+  const sentAfter = existingChatController(agentId)?.lastAnswer;
   try {
     let sent = false;
     if (takenOff.delete(left.id)) {
@@ -125,7 +127,7 @@ async function settle(agentId: string, left: Attached, promptBefore: string): Pr
       }
     }
     // Taken off: the "지시 포함" switch goes off, which the chip follows, until switched on again.
-    if (sent) await existingChatController(agentId)?.markCommentsSent(left.labels);
+    if (sent) await existingChatController(agentId)?.markCommentsSent(left.labels, sentAfter);
     else await setIncludeComments(false);
   } catch (cause) {
     console.error("[doc-ask] Could not settle the instructions chip", cause);

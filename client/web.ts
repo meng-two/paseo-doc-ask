@@ -117,6 +117,8 @@ const SUPERSCRIPT_DIGIT = /[⁰¹²³⁴⁵⁶⁷⁸⁹]/;
 const MARK_COLOR = "rgba(255, 212, 0, 0.38)";
 /** A reader's instruction on an agent answer. */
 const COMMENT_COLOR = "rgba(255, 92, 168, 0.28)";
+/** An answer's marker naming the instruction it is about. */
+const ANSWER_COLOR = "rgba(150, 110, 255, 0.32)";
 const HOVER_SLACK = 3;
 
 /** The footnote under the pointer, with the text box it was found in. */
@@ -199,6 +201,7 @@ const SHARED_HIGHLIGHTS = {
   "doc-ask-mark": `background-color: ${MARK_COLOR};`,
   "doc-ask-comment": `background-color: ${COMMENT_COLOR};`,
   "doc-ask-comment-sent": `text-decoration: underline dotted ${SENT_COMMENT_LINE}; text-decoration-thickness: 2px; text-underline-offset: 3px;`,
+  "doc-ask-answer": `background-color: ${ANSWER_COLOR};`,
   "doc-ask-flash": `background-color: ${FLASH_COLOR};`,
 } as const;
 type SharedHighlightName = keyof typeof SHARED_HIGHLIGHTS;
@@ -301,7 +304,9 @@ export function decoratePreview(
   };
 
   const highlightOf = (mark: LocatedMark) =>
-    sharedHighlight(mark.comment ? (mark.sent ? "doc-ask-comment-sent" : "doc-ask-comment") : "doc-ask-mark");
+    sharedHighlight(
+      mark.answer ? "doc-ask-answer" : mark.comment ? (mark.sent ? "doc-ask-comment-sent" : "doc-ask-comment") : "doc-ask-mark",
+    );
   const unpaint = () => {
     for (const mark of painted) highlightOf(mark)?.delete(mark.range);
     painted = [];
@@ -845,6 +850,8 @@ interface LocatedMark {
   comment: boolean;
   /** An instruction already sent, underlined instead of filled. */
   sent: boolean;
+  /** An answer's `[지시 N]` marker. */
+  answer: boolean;
 }
 
 /** The node and offset just past the superscript reference that follows `offset` in `nodes[index]`. */
@@ -884,7 +891,7 @@ function located(
   hoverRange.setStart(start.node, start.offset);
   const hoverEnd = mark.number === null || comment ? end : pastReference(nodes, after.index, after.offset);
   hoverRange.setEnd(hoverEnd.node, hoverEnd.offset);
-  return { range, hoverRange, number: mark.number, comment, sent: comment && mark.sent === true };
+  return { range, hoverRange, number: mark.number, comment, sent: comment && mark.sent === true, answer: mark.answer === true };
 }
 
 /**
@@ -1705,6 +1712,13 @@ declare const WheelEvent: new (
   type: string,
   init: { deltaY: number; deltaMode: number; bubbles: boolean; cancelable: boolean },
 ) => unknown;
+
+/** Scrolls the chat so the top of row `node` shows. No-op off the web. */
+export function showRowTop(node: unknown): void {
+  if (Platform.OS !== "web" || !node) return;
+  releaseChatFollow(node);
+  (node as { scrollIntoView(options: object): void }).scrollIntoView({ block: "start", behavior: "smooth" });
+}
 
 /**
  * Stops the agent chat holding its bottom, so a jump up the chat stays put. Paseo's chat list

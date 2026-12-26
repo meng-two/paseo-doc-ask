@@ -5,7 +5,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { ActivityIndicator, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { IconButton, type PressState } from "./controls";
 import { bookmarkOnly, onBookmarkOnlyChange, setBookmarkOnly } from "./bookmark-mode";
-import { copyElementId, type FootnoteInstructions, NoteDetail, PromptModal } from "./doc-ask-panel";
+import { copyElementId, type FootnoteInstructions, hasAnswer, NoteDetail, PromptModal } from "./doc-ask-panel";
 import { openBookmarksPanel } from "./host";
 import { ModelPopover } from "./model-popover";
 import { showAgentTab } from "./session";
@@ -473,6 +473,15 @@ ${notes?.message?.note ?? ""}`);
             align="right"
             color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
             onPress={() => actions.toggleExcluded?.(note.label)}
+          />
+        ) : null}
+        {actions.openAnswer && hasAnswer(note) ? (
+          <IconButton
+            icon="CornerDownRight"
+            label={note.meta.answers?.length ? "답변으로 이동" : "답변으로 이동 (정확한 위치 모름: 그 턴의 마지막 답변)"}
+            theme={theme}
+            align="right"
+            onPress={() => actions.openAnswer?.(note.label)}
           />
         ) : null}
         {sessionAgent ? (

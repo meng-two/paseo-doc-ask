@@ -17,6 +17,13 @@ import {
   unsentDirectives,
   ownerAgentId,
 } from "../shared/chat";
+import {
+  ANSWER_MARK_BASE,
+  type AnsweredMessage,
+  answerOfTurn,
+  answerSection,
+  newAnswerLinks,
+} from "../shared/answer-links";
 import { type AskMode, explainRpc, explainToEnd, explainWaitRpc, type SessionModelConfig } from "../shared/explain";
 import {
   appendToFootnote,
@@ -91,6 +98,9 @@ const AGES_DELAY_MS = 300;
 /** How long a row just brought into the chat settles before its footnote is scrolled to. */
 const ROW_SETTLE_MS = 150;
 
+/** Revealed instead of a footnote's number: the top of the answer's row. */
+export const ROW_TOP = -1;
+
 const MODE_LABEL: Record<AskMode, string> = { term: "설명", question: "질문", visual: "시각화", path: "절대경로" };
 
 class ChatController {
@@ -126,6 +136,7 @@ class ChatController {
       editMemo: (label) => this.set({ dialog: { kind: "memo", label } }),
       deleteNote: (label) => this.set({ dialog: { kind: "delete", label } }),
       openNote: (label) => this.openNote(label),
+      openAnswer: (label) => void this.openAnswer(label),
       closeMessage: () => {
         // Closed by the reader: an answer arriving later does not reopen it.
         this.latestRequest++;
@@ -212,15 +223,96 @@ class ChatController {
       recentTimeline(this.agentId, TIMELINE_LOOKBACK)
         .then((items) => {
           this.ages = answerAges(items);
+          for (const { type, text } of items) if (type === "assistant_message" && text) this.lastAnswer = messageKey(text);
           notifyChange(this.agentId);
+          return this.linkAnswers();
         })
         .catch((cause: unknown) => console.error("[doc-ask] Could not read the conversation turns", cause));
     }, AGES_DELAY_MS);
   }
 
-  /** Records that comments `labels` went out, so the next message does not repeat them. */
-  async markCommentsSent(labels: readonly string[]): Promise<void> {
-    const failure = await this.update((latest) => markSent(latest, labels), "지시를 찾지 못했습니다.");
+  /** The key of the conversation's last answer, as last read from the timeline. */
+  lastAnswer: string | undefined;
+
+  /**
+   * Links the drawn answers that carry an instruction's `[지시 N]` marker to that instruction.
+   * Only drawn ones: they are complete, so their key stays. A lost write is tried again with the
+   * next answer or change.
+   */
+  private async linkAnswers(): Promise<void> {
+    // `ages` counts from the latest answer back, so its reverse is oldest first.
+    const answers: AnsweredMessage[] = [...this.ages]
+      .reverse()
+      .flatMap(([key, turnsAgo]) => {
+        const text = this.answers.get(key);
+        return text === undefined ? [] : [{ key, text, turnsAgo }];
+      });
+    if (!newAnswerLinks(this.notes(), answers, this.ages)) return;
+    await this.update((latest) => {
+      const notes = chatNotes(latest);
+      let text = latest;
+      for (const [label, keys] of newAnswerLinks(notes, answers, this.ages) ?? []) {
+        const note = notes.find((n) => n.label === label);
+        if (note) text = setNoteMeta(text, label, { ...note.meta, answers: keys }) ?? text;
+      }
+      return text;
+    }, "");
+  }
+
+  /** The number instruction `label` goes by in the conversation. */
+  directiveNumber(label: string): number {
+    return directiveNumbers(this.notes()).get(label) ?? 0;
+  }
+
+  /** The instruction whose marker `[지시 N]` hover or click `number` (`ANSWER_MARK_BASE` + N) names. */
+  answeredNote(number: number): Footnote | undefined {
+    const numbers = directiveNumbers(this.notes());
+    return this.notes().find((note) => numbers.get(note.label) === number - ANSWER_MARK_BASE);
+  }
+
+  /** The part of the latest linked answer about instruction `label`; null when it cannot be read. */
+  async answerPreview(label: string): Promise<string | null> {
+    const key = this.notes().find((n) => n.label === label)?.meta.answers?.at(-1);
+    if (!key) return null;
+    let text = this.answers.get(key);
+    if (text === undefined) {
+      text = (await answerPosition(this.agentId, key))?.text;
+      // Kept apart from `answers`, which notes only answers that are drawn.
+      if (text === undefined) return null;
+    }
+    return answerSection(text, this.directiveNumber(label));
+  }
+
+  /** Scrolls to the latest answer about instruction `label`: its marker, or the answer's top without one. */
+  async openAnswer(label: string): Promise<void> {
+    const meta = this.notes().find((n) => n.label === label)?.meta;
+    const linked = meta?.answers?.at(-1);
+    if (linked) return this.reveal(linked, ANSWER_MARK_BASE + this.directiveNumber(label));
+    if (!meta?.sentAfter) return;
+    try {
+      const key = answerOfTurn(await recentTimeline(this.agentId, TIMELINE_LOOKBACK), meta.sentAfter, messageKey);
+      if (!key) return this.deps?.toast.show("이 지시에 대한 답변을 아직 찾지 못했습니다.");
+      this.deps?.toast.show("정확한 위치를 몰라, 지시를 보낸 턴의 마지막 답변으로 이동합니다.");
+      await this.reveal(key, ROW_TOP);
+    } catch (cause) {
+      console.error("[doc-ask] Could not find the answer", cause);
+      this.deps?.toast.error("답변을 찾지 못했습니다.");
+    }
+  }
+
+  /** Scrolls to the passage instruction `label` is on; one on a footnote's passage opens that footnote. */
+  openPassage(label: string): void {
+    const note = this.notes().find((n) => n.label === label);
+    if (note?.meta.footnote) this.openNote(note.meta.footnote.label);
+    else if (note?.meta.anchor) void this.reveal(note.meta.anchor.message, note.number);
+  }
+
+  /**
+   * Records that comments `labels` went out after the answer `sentAfter`, so the next message
+   * does not repeat them.
+   */
+  async markCommentsSent(labels: readonly string[], sentAfter?: string): Promise<void> {
+    const failure = await this.update((latest) => markSent(latest, labels, sentAfter), "지시를 찾지 못했습니다.");
     if (failure) console.error(`[doc-ask] Could not mark comments sent: ${failure}`);
   }
 

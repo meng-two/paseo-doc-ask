@@ -41,6 +41,7 @@ paseo plugin add git:meng-two/paseo-doc-ask
 - 에이전트 도구: `comments_list`, `comments_get`, `comments_pending`, `comments_mark_used`, `comments_set_excluded`, `comments_reply`, `comments_add`로 에이전트가 각주를 읽고 답한다.
 - [paseo-textarea](https://github.com/meng-two/paseo-textarea)가 설치되어 있으면 그 편집 단축키(Shift+Enter 목록 이어쓰기, Tab 들여쓰기, Ctrl+D, Alt+↑↓, 괄호 감싸기, `->` 화살표 등)가 입력 칸, 후속 질문, 메모, 프롬프트 칸에서도 동작한다.
 - 에이전트 답변: Command Center(Ctrl/⌘K) → **대화 주석 켜기**. 답변에 단 지시는 다음 메시지에 자동으로 붙는다.
+  - 에이전트가 답변에 붙인 `[지시 N]` 표식으로 지시와 답변이 이어진다. 한쪽에 마우스를 올리면 반대쪽 내용이 보이고, 서로 이동할 수 있다.
 
 ## Chrome 확장
 

@@ -1269,6 +1269,68 @@ function PreviewView({
   );
 }
 
+/** Whether instruction `note` has an answer to go to: a linked one, or that of the turn it went out in. */
+export function hasAnswer(note: Footnote): boolean {
+  return note.meta.comment === true && Boolean(note.meta.answers?.length || (note.meta.sent && note.meta.sentAfter));
+}
+
+/** In an instruction's tooltip: the agent's answer about it, with a button that goes there. */
+function AnswerPreview({
+  note,
+  theme,
+  load,
+  onOpen,
+  onHoverChange,
+}: {
+  note: Footnote;
+  theme: Theme;
+  load: () => Promise<string | null>;
+  onOpen: () => void;
+  onHoverChange: (over: boolean) => void;
+}) {
+  const latest = note.meta.answers?.at(-1);
+  const [preview, setPreview] = useState<{ key: string; text: string | null } | null>(null);
+  useEffect(() => {
+    if (!latest) return;
+    let live = true;
+    load()
+      .catch(() => null)
+      .then((text) => {
+        if (live) setPreview({ key: latest, text });
+      });
+    return () => {
+      live = false;
+    };
+    // `load` reads the answer `latest` names.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note.label, latest]);
+  const count = note.meta.answers?.length ?? 0;
+  const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
+  const shown = preview?.key === latest ? preview : null;
+  return (
+    <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.border, marginTop: 4, paddingTop: 6, gap: 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text style={[muted, { flex: 1 }]}>{count > 1 ? `답변 (${count}개 중 최신)` : count === 1 ? "답변" : "답변 (정확한 위치 모름)"}</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onOpen}
+          onHoverIn={() => onHoverChange(true)}
+          onHoverOut={() => onHoverChange(false)}
+        >
+          <Text style={{ color: theme.colors.accent, fontSize: 12 }}>답변으로 이동</Text>
+        </Pressable>
+      </View>
+      {!latest ? null : !shown ? (
+        <Text style={muted}>불러오는 중…</Text>
+      ) : shown.text ? (
+        <Markdown>{shown.text}</Markdown>
+      ) : (
+        <Text style={muted}>미리 볼 내용이 없습니다.</Text>
+      )}
+    </View>
+  );
+}
+
 /** A footnote's content floating by its reference, kept inside the panel. */
 export function FootnoteTooltip({
   hover,
@@ -1280,6 +1342,7 @@ export function FootnoteTooltip({
   onToggleExcluded,
   onDelete,
   onOpenInPanel,
+  answer,
   nextLabel = "다음 메시지",
 }: {
   hover: FootnoteHover;
@@ -1299,6 +1362,8 @@ export function FootnoteTooltip({
   onDelete?: (label: string) => void;
   /** Pressing the title line opens the footnote in the side panel; the rest still does `onOpen`. */
   onOpenInPanel?: () => void;
+  /** For an instruction with an answer: reads the part about it, and goes there. */
+  answer?: { load: () => Promise<string | null>; open: () => void };
   /** What an instruction goes out with: "다음 메시지" in a conversation, "다음 질문" on a document. */
   nextLabel?: string;
 }) {
@@ -1428,6 +1493,9 @@ export function FootnoteTooltip({
             {(body) => <Markdown>{body}</Markdown>}
           </TitledUnit>
         ))}
+        {answer ? (
+          <AnswerPreview note={note} theme={theme} load={answer.load} onOpen={answer.open} onHoverChange={buttonHover} />
+        ) : null}
       </ScrollView>
     </Pressable>
   );

@@ -630,6 +630,8 @@ export interface Mark {
   comment?: boolean;
   /** An instruction already sent to the agent: underlined instead of filled. */
   sent?: boolean;
+  /** An answer's `[지시 N]` marker; `number` is `ANSWER_MARK_BASE` plus N. */
+  answer?: boolean;
   /**
    * Indexes of this mark's opening and closing sentinels among its kind's, in text order. Marks
    * may overlap or nest, so the k-th opening sentinel need not pair with the k-th closing one.
@@ -739,6 +741,13 @@ export interface NoteMeta {
    * made and kept for good. See `directiveNumbers` for one without it.
    */
   number?: number;
+  /**
+   * For an instruction: the answers about it, by message key, latest last. Each holds the marker
+   * `[지시 N]` with its number, so only the key is kept (`newAnswerLinks`).
+   */
+  answers?: string[];
+  /** For a sent instruction: the last answer before the message it went out with, by message key. */
+  sentAfter?: string;
   /** Images the reader pasted into their comment, by stored id. */
   images?: string[];
   /** The explainer agent ID that last answered this footnote. */
@@ -804,6 +813,11 @@ function splitMeta(firstLine: string): { rest: string; meta: NoteMeta } {
     if (parsed.sent === true) meta.sent = true;
     if (parsed.excluded === true) meta.excluded = true;
     if (typeof parsed.number === "number" && Number.isFinite(parsed.number)) meta.number = parsed.number;
+    if (Array.isArray(parsed.answers)) {
+      const answers = parsed.answers.filter((key): key is string => typeof key === "string" && key !== "");
+      if (answers.length) meta.answers = answers;
+    }
+    if (typeof parsed.sentAfter === "string" && parsed.sentAfter !== "") meta.sentAfter = parsed.sentAfter;
     if (Array.isArray(parsed.images)) {
       const images = parsed.images.filter((id): id is string => typeof id === "string" && id !== "");
       if (images.length) meta.images = images;
@@ -837,6 +851,8 @@ function encodeMeta(meta: NoteMeta): string {
   if (meta.sent) clean.sent = true;
   if (meta.excluded) clean.excluded = true;
   if (meta.number !== undefined) clean.number = meta.number;
+  if (meta.answers?.length) clean.answers = meta.answers;
+  if (meta.sentAfter) clean.sentAfter = meta.sentAfter;
   if (meta.images?.length) clean.images = meta.images;
   if (meta.session) clean.session = meta.session;
   if (meta.agent) clean.agent = meta.agent;

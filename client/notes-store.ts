@@ -58,6 +58,8 @@ export interface NotesActions {
   editMemo(label: string): void;
   /** Asks for confirmation, then removes the footnote with its highlight and references. */
   deleteNote(label: string): void;
+  /** Scrolls to the agent's answer about sent instruction `label`. Chat only. */
+  openAnswer?(label: string): void;
   /** Shows the footnote in the document and in the panel. */
   openNote(label: string): void;
   closeMessage(): void;

@@ -5,9 +5,10 @@ import { View } from "react-native";
 import { z } from "zod";
 import { chatMarks, ownerAgentId } from "../shared/chat";
 import { keptLength } from "../shared/markdown";
-import { type MessageSelection, useChatController } from "./chat-controller";
+import { ANSWER_MARK_BASE } from "../shared/answer-links";
+import { type MessageSelection, ROW_TOP, useChatController } from "./chat-controller";
 import { ChipPanel } from "./directive-attachment";
-import { FootnoteTooltip, QuestionModal } from "./doc-ask-panel";
+import { FootnoteTooltip, hasAnswer, QuestionModal } from "./doc-ask-panel";
 import { SessionModelModal } from "./model-popover";
 import { focusComposer } from "./host";
 import { useSystemLinkClicks, useResolvedMarkdown } from "./links";
@@ -22,6 +23,7 @@ import {
   elementSize,
   type FootnoteHover,
   type PreviewDecorations,
+  showRowTop,
   watchShown,
 } from "./web";
 
@@ -98,12 +100,23 @@ export function ChatMessage({
     },
     [],
   );
-  const hoveredNote = hover ? notes.find((note) => note.number === hover.number) : undefined;
+  // An answer's `[지시 N]` marker shows the instruction it is about.
+  const onAnswer = hover !== null && hover.number >= ANSWER_MARK_BASE;
+  const hoveredNote = !hover
+    ? undefined
+    : onAnswer
+      ? controller.answeredNote(hover.number)
+      : notes.find((note) => note.number === hover.number);
 
   // Clicking an instruction opens it for editing, a 세션 item its agent; other footnotes open in
   // the side panel.
   const openNumber = useCallback(
     (number: number, point?: { x: number; y: number }) => {
+      if (number >= ANSWER_MARK_BASE) {
+        const answered = controller.answeredNote(number);
+        if (answered) controller.openPassage(answered.label);
+        return;
+      }
       const note = controller.notes().find((n) => n.number === number);
       if (note?.meta.agent && workspaceId) return showAgentTab(workspaceId, note.meta.agent);
       const selection = note?.meta.comment ? decorations.current?.selectionOf(number, point) : null;
@@ -159,7 +172,10 @@ export function ChatMessage({
   }, [unreadNumbers]);
   useEffect(() => controller.noteAnswer(key, text), [controller, key, text]);
   useEffect(
-    () => controller.registerRevealer(key, (number) => void decorations.current?.reveal(number)),
+    () => controller.registerRevealer(key, (number) => {
+        if (number === ROW_TOP) showRowTop(content.current);
+        else void decorations.current?.reveal(number);
+      }),
     [controller, key],
   );
 
@@ -279,7 +295,8 @@ export function ChatMessage({
           theme={theme}
           room={room}
           onOpen={() => {
-            openPassage(hoveredNote.number);
+            if (onAnswer) controller.openPassage(hoveredNote.label);
+            else openPassage(hoveredNote.number);
             overTip.current = false;
             setHover(null);
           }}
@@ -287,19 +304,35 @@ export function ChatMessage({
             overTip.current = over;
             if (!over) setHover(null);
           }}
-          onToggleExcluded={(label) => controller.actions.toggleExcluded?.(label)}
+          onToggleExcluded={onAnswer ? undefined : (label) => controller.actions.toggleExcluded?.(label)}
+          answer={
+            onAnswer || !hasAnswer(hoveredNote)
+              ? undefined
+              : {
+                  load: () => controller.answerPreview(hoveredNote.label),
+                  open: () => {
+                    overTip.current = false;
+                    setHover(null);
+                    void controller.openAnswer(hoveredNote.label);
+                  },
+                }
+          }
           onOpenInPanel={() => {
             controller.openNote(hoveredNote.label);
             overTip.current = false;
             setHover(null);
           }}
-          onDelete={(label) => {
-            overTip.current = false;
-            setHover(null);
-            void controller.removeNote(label).then((removed) => {
-              if (removed) toast.show("지시를 삭제했습니다.", { variant: "success" });
-            });
-          }}
+          onDelete={
+            onAnswer
+              ? undefined
+              : (label) => {
+                  overTip.current = false;
+                  setHover(null);
+                  void controller.removeNote(label).then((removed) => {
+                    if (removed) toast.show("지시를 삭제했습니다.", { variant: "success" });
+                  });
+                }
+          }
         />
       ) : null}
     </View>

@@ -1,5 +1,5 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { answerSeq } from "../shared/chat";
+import { answerSeq, messageKey } from "../shared/chat";
 import { explainStream } from "../shared/explain";
 
 /** The panel id of the side "주석" panel. */
@@ -27,15 +27,21 @@ export async function recentTimeline(agentId: string, limit: number): Promise<{ 
 /** How many timeline entries one step of `answerPosition` reads. */
 const ANSWER_SEARCH_PAGE = 500;
 
-/** Where the answer with message key `key` is in the agent's whole timeline; null when it is not there. */
-export async function answerPosition(agentId: string, key: string): Promise<{ epoch: string; seq: number } | null> {
+/** Where the answer with message key `key` is in the agent's whole timeline, and its text; null when it is not there. */
+export async function answerPosition(
+  agentId: string,
+  key: string,
+): Promise<{ epoch: string; seq: number; text: string } | null> {
   if (!client) return null;
   const { timeline } = client.paseo.agents.ref(agentId);
   const options = { limit: ANSWER_SEARCH_PAGE, projection: "projected" } as const;
   let page = await timeline.refetch({ direction: "tail", ...options });
   for (;;) {
     const seq = answerSeq(page.entries, key);
-    if (seq !== null) return { epoch: page.epoch, seq };
+    if (seq !== null) {
+      const item = page.entries.map((entry) => entry.item).find((it) => it.type === "assistant_message" && messageKey(it.text) === key);
+      return { epoch: page.epoch, seq, text: item?.type === "assistant_message" ? item.text : "" };
+    }
     if (!page.hasOlder || !page.startCursor) return null;
     page = await timeline.refetch({ direction: "before", cursor: page.startCursor, ...options });
   }

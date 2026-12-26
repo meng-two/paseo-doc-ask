@@ -24,6 +24,7 @@ import {
   wrapMark,
   type TextRange,
 } from "./markdown";
+import { ANSWER_MARK_BASE, answerMarkers } from "./answer-links";
 
 export { anchorRange };
 
@@ -68,7 +69,7 @@ export const directivesSource = defineAttachmentSource({
 });
 
 const DIRECTIVES_HEADER =
-  "[이전 답변에 대한 사용자 지시] 각 소제목은 지시 번호(사용자가 이 대화에서 지시를 단 순서. 이전 메시지에 실린 지시부터 이어 세므로 1부터 시작하지 않을 수 있다)와, 그 지시가 달린 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 사용자가 이 메시지에서 \"N번 지시\"라고 하면 이 번호다. 인용 안에 \"그 중:\"과 한 단계 더 깊은 인용이 있으면, 바깥 인용은 구절이 든 단락(길면 앞뒤를 …로 자름)이고 지시는 안쪽 인용의 구절에 대한 것이다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다.";
+  "[이전 답변에 대한 사용자 지시] 각 소제목은 지시 번호(사용자가 이 대화에서 지시를 단 순서. 이전 메시지에 실린 지시부터 이어 세므로 1부터 시작하지 않을 수 있다)와, 그 지시가 달린 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 사용자가 이 메시지에서 \"N번 지시\"라고 하면 이 번호다. 인용 안에 \"그 중:\"과 한 단계 더 깊은 인용이 있으면, 바깥 인용은 구절이 든 단락(길면 앞뒤를 …로 자름)이고 지시는 안쪽 인용의 구절에 대한 것이다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다. 답변에서 어떤 지시에 답하거나 그 지시를 이행한 결과를 알리는 부분은 줄 맨 앞(제목이나 목록이면 그 기호 바로 뒤)에 [지시 N]을 그대로 붙여 시작한다. N은 위 지시 번호이고, 여러 지시를 함께 다루면 [지시 6] [지시 7]처럼 나란히 쓴다. 사용자의 화면에서 지시와 답변을 서로 잇는 표식이다.";
 
 /**
  * The attachment carrying `pending` instructions; its id changes whenever what goes out does.
@@ -227,7 +228,8 @@ function placedNotes(text: string, key: string, notes: Footnote[]): { note: Foot
  */
 export function chatMarks(text: string, key: string, notes: Footnote[]): { body: string; marks: Mark[] } {
   // Most messages carry no footnote: return the text as is, with one shared empty list.
-  if (!notes.some((note) => note.meta.anchor?.message === key)) return { body: text, marks: NO_MARKS };
+  const answered = notes.filter((note) => note.meta.answers?.includes(key));
+  if (answered.length === 0 && !notes.some((note) => note.meta.anchor?.message === key)) return { body: text, marks: NO_MARKS };
   const placed = placedNotes(text, key, notes);
   // An instruction on a footnote's passage is painted in the side panel, not on the answer.
   const shown = placed.filter(({ note }) => !note.meta.comment || !note.meta.footnote);
@@ -241,11 +243,21 @@ export function chatMarks(text: string, key: string, notes: Footnote[]): { body:
     ...(note.meta.comment ? { comment: true } : {}),
     ...(note.meta.comment && note.meta.sent ? { sent: true } : {}),
   }));
+  // The markers of the instructions this message answers.
+  const numbers = answered.length ? directiveNumbers(notes) : null;
+  const linked = new Set(answered.map((note) => numbers?.get(note.label)));
+  const answers = linked.size ? answerMarkers(text).filter((marker) => linked.has(marker.number)) : [];
+  for (const { number, from, to } of answers) {
+    marks.push({ text: text.slice(from, to), number: ANSWER_MARK_BASE + number, answer: true });
+  }
   // Outer passages open first and close last, so sentinels at one offset nest.
-  const nested = shown.map((entry, index) => ({ ...entry, index }));
+  const nested = [
+    ...shown.map(({ note, range }) => ({ range, comment: note.meta.comment === true })),
+    ...answers.map(({ from, to }) => ({ range: { from, to }, comment: false })),
+  ].map((entry, index) => ({ ...entry, index }));
   nested.sort((a, b) => a.range.from - b.range.from || b.range.to - a.range.to);
-  nested.forEach(({ note, range, index }) => {
-    const [open, close] = wrapMark("\0", index, note.meta.comment === true).split("\0");
+  nested.forEach(({ range, comment, index }) => {
+    const [open, close] = wrapMark("\0", index, comment).split("\0");
     opens.set(range.from, (opens.get(range.from) ?? "") + open);
     closes.set(range.to, close + (closes.get(range.to) ?? ""));
   });
@@ -531,11 +543,11 @@ export function answerSeq(
   return null;
 }
 
-/** Marks footnotes `labels` in `comments` as sent to the agent. */
-export function markSent(comments: string, labels: readonly string[]): string {
+/** Marks footnotes `labels` in `comments` as sent to the agent, right after its answer `sentAfter` when known. */
+export function markSent(comments: string, labels: readonly string[], sentAfter?: string): string {
   for (const note of chatNotes(comments)) {
     if (!labels.includes(note.label)) continue;
-    comments = setNoteMeta(comments, note.label, { ...note.meta, sent: true }) ?? comments;
+    comments = setNoteMeta(comments, note.label, { ...note.meta, sent: true, sentAfter }) ?? comments;
   }
   return comments;
 }
